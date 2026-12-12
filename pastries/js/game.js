@@ -3,10 +3,11 @@
  * Screens: home, play, shop, recipes, help, results.
  * The Selling Season clock lives in rules.js and reads SEASON_PLAY_MS.
  */
-import { BOX_DECOR, GAME_VERSION, INGREDIENTS, LOGOS, MUSIC_TRACKS, MUSIC_VOLUMES, PARTY_EVENTS, PARTY_FROSTING, PARTY_TOPPINGS, RIBBONS, SEASON_PLAY_MS, SEASON_START_BONUS, TREATS, DRINKS, TUTORIAL_STEPS, bakeryStickerText, cleanBakerName, currentUpdate, BAKER_NAME_LIMIT } from "./data.js";
+import { BOX_DECOR, GAME_VERSION, INGREDIENTS, KITCHEN_MARKER, LOGOS, MUSIC_TRACKS, MUSIC_VOLUMES, PARTY_EVENTS, PARTY_FROSTING, PARTY_TOPPINGS, RIBBONS, SEASON_PLAY_MS, SEASON_START_BONUS, TREATS, DRINKS, TUTORIAL_STEPS, bakeryStickerText, cleanBakerName, currentUpdate, BAKER_NAME_LIMIT } from "./data.js";
 import {
   badgeName,
   buy,
+  canFillOrder,
   chooseMailRibbon,
   closeMailBox,
   closeSeason,
@@ -14,12 +15,14 @@ import {
   describeMailItem,
   describeNeeds,
   describeOrder,
+  drinkStockKey,
   drinkSteps,
   formatDuration,
   getCustomer,
   getDrink,
   getTopping,
   getTreat,
+  kitchenSip,
   mailItemReady,
   markLeave,
   missingIngredients,
@@ -27,10 +30,16 @@ import {
   nextUnlockText,
   normalizeMail,
   orderNeeds,
+  placeFromCounter,
+  putOnCounter,
   packMailItem,
   packCustom,
   patienceMaxMs,
+  readStockKey,
+  releaseCounterDrink,
+  releaseCounterTreat,
   requiredDrinkSteps,
+  returnPlateStock,
   rollOrder,
   seasonClock,
   seasonTimeUp,
@@ -38,12 +47,15 @@ import {
   setCustomDecor,
   setMailPlate,
   setPlate,
+  stockCount,
+  stockLabel,
   shipMail,
   startSeason,
   takeResolution,
   thanksLine,
   toppingsFor,
   totalNeeds,
+  treatStockKey,
   tryServe,
   unlockedAwnings,
   unlockedTreats,
@@ -57,7 +69,7 @@ import {
 } from "./rules.js";
 import { createPlayer } from "./music.js";
 import { load, save } from "./state.js";
-import { bakerySvg, bookSvg, boxSvg, coinSvg, customerSvg, drinkSvg, emptyPlateSvg, gearSvg, guideArrowSvg, mailBoxSvg, noteSvg, shopSvg, sipSvg, toppingSvg, treatSvg } from "./view.js";
+import { bakerySvg, bookSvg, boxSvg, coinSvg, customerSvg, drinkSvg, emptyPlateSvg, gearSvg, guideArrowSvg, kitchenSvg, mailBoxSvg, noteSvg, shopSvg, sipSvg, toppingSvg, treatSvg } from "./view.js";
 
 const IDLE_MS = 4500;
 const WALK_MS = 900;
@@ -104,7 +116,12 @@ function freshUi() {
     seasonName: false,
     pendingTutorial: false,
     howTo: false,
+    kitchen: blankKitchen(),
   };
+}
+
+function blankKitchen() {
+  return { mode: null, treat: null, topping: null, drink: null, float: null, sips: [] };
 }
 
 function esc(value) {
@@ -282,6 +299,7 @@ function beginCustomer() {
 function endSeason() {
   if (!state.season) return;
   cancelLater();
+  state = returnPlateStock(state);
   const closed = closeSeason(state);
   state = closed.state;
   ui.results = closed;
@@ -397,6 +415,10 @@ function onServe() {
 }
 
 function pickTreat(id) {
+  if (ui.screen === "kitchen") {
+    pickKitchenTreat(id);
+    return;
+  }
   if (inMail()) {
     pickMailTreat(id);
     return;
@@ -415,12 +437,17 @@ function pickTreat(id) {
     return;
   }
   const turningOff = plate.treat === id;
-  const stillOk = plate.topping && toppingsFor(id, state.level).some((top) => top.id === plate.topping);
+  if (plate.fromStockTreat) state = releaseCounterTreat(state);
+  const current = state.season.plate || plate;
+  const stillOk = current.topping && toppingsFor(id, state.level).some((top) => top.id === current.topping);
   state = setPlate(state, {
     treat: turningOff ? null : id,
-    topping: turningOff ? null : (stillOk ? plate.topping : null),
-    drink: turningOff ? null : (plate.drink || null),
-    float: turningOff ? null : (plate.float || null),
+    topping: turningOff ? null : (stillOk ? current.topping : null),
+    drink: turningOff ? null : (current.drink || null),
+    float: turningOff ? null : (current.float || null),
+    sips: turningOff ? [] : (current.sips || []),
+    fromStockTreat: false,
+    fromStockDrink: !turningOff && !!current.fromStockDrink,
   });
   if (state.season.plate.treat === state.season.order.treat) maybeAdvance("treat");
   save(state);
@@ -428,6 +455,10 @@ function pickTreat(id) {
 }
 
 function pickTopping(id) {
+  if (ui.screen === "kitchen") {
+    pickKitchenTopping(id);
+    return;
+  }
   if (inMail()) {
     pickMailTopping(id);
     return;
@@ -450,11 +481,16 @@ function pickTopping(id) {
     else toast("That topping goes on a different treat.");
     return;
   }
+  if (plate.fromStockTreat) state = releaseCounterTreat(state);
+  const current = state.season.plate || plate;
   state = setPlate(state, {
-    treat: plate.treat,
-    topping: plate.topping === id ? null : id,
-    drink: plate.drink || null,
-    float: plate.float || null,
+    treat: current.treat,
+    topping: current.topping === id ? null : id,
+    drink: current.drink || null,
+    float: current.float || null,
+    sips: current.sips || [],
+    fromStockTreat: false,
+    fromStockDrink: !!current.fromStockDrink,
   });
   if (state.season.plate.treat === state.season.order.treat && state.season.plate.topping === state.season.order.topping) maybeAdvance("topping");
   save(state);
@@ -462,11 +498,16 @@ function pickTopping(id) {
 }
 
 function onSip(id) {
+  if (ui.screen === "kitchen") {
+    onKitchenSip(id);
+    return;
+  }
   if (inMail()) {
     onMailSip(id);
     return;
   }
   if (ui.busy || !state.season?.order?.drink) return;
+  if (state.season.plate?.fromStockDrink) state = releaseCounterDrink(state);
   const out = applySip(state, id);
   if (out.result === "hint") {
     toast(out.hint || "Try the next step!");
@@ -477,6 +518,119 @@ function onSip(id) {
   ui.freshSip = id;
   blip(out.result === "made" ? 660 : 520, 0.08);
   if (out.result === "made" && tutorialStep()?.waitFor === "sip") nextTutorial();
+  save(state);
+  render();
+}
+
+function pickKitchenTreat(id) {
+  const treat = getTreat(id);
+  if (!treat) return;
+  if (treat.unlockLevel > state.level) {
+    toast(`${treat.name} unlocks at level ${treat.unlockLevel}. Keep baking!`);
+    return;
+  }
+  const k = ui.kitchen || blankKitchen();
+  ui.kitchen = k.treat === id
+    ? { ...blankKitchen(), mode: "treat" }
+    : { mode: "treat", treat: id, topping: null, drink: null, float: null, sips: [] };
+  render();
+}
+
+function pickKitchenTopping(id) {
+  const k = ui.kitchen || blankKitchen();
+  if (!k.treat) {
+    toast("Pick a treat first!");
+    return;
+  }
+  const allowed = toppingsFor(k.treat, state.level);
+  if (!allowed.some((top) => top.id === id)) {
+    const top = getTopping(id);
+    if (top && top.unlockLevel > state.level) toast(`${top.name} unlocks at level ${top.unlockLevel}.`);
+    else toast("That topping goes on a different treat.");
+    return;
+  }
+  ui.kitchen = { ...k, topping: k.topping === id ? null : id, drink: null, float: null, sips: [] };
+  render();
+}
+
+function pickKitchenDrink(id) {
+  const drink = getDrink(id);
+  if (!drink) return;
+  if (drink.unlockLevel > state.level) {
+    toast(`${drink.name} unlocks at level ${drink.unlockLevel}. Keep baking!`);
+    return;
+  }
+  const k = ui.kitchen || blankKitchen();
+  ui.kitchen = k.drink === id
+    ? { ...blankKitchen(), mode: "drink" }
+    : { mode: "drink", treat: null, topping: null, drink: id, float: null, sips: [] };
+  render();
+}
+
+function onKitchenSip(id) {
+  const out = kitchenSip(ui.kitchen || blankKitchen(), id);
+  if (out.result === "hint") {
+    toast(out.hint || "Try the next step!");
+    return;
+  }
+  if (out.result !== "ok" && out.result !== "made") return;
+  ui.kitchen = { ...out.draft, mode: "drink" };
+  ui.freshSip = id;
+  blip(out.result === "made" ? 660 : 520, 0.08);
+  render();
+}
+
+function putKitchenItem() {
+  const out = putOnCounter(state, ui.kitchen || blankKitchen());
+  if (!out.ok && out.reason === "short") {
+    const names = out.missing.map((item) => item.name.toLowerCase()).join(", ");
+    toast(`You need ${names}. The shop can help!`);
+    return;
+  }
+  if (!out.ok && out.reason === "locked") {
+    toast("That unlocks later. Keep baking!");
+    return;
+  }
+  if (!out.ok && out.reason === "full") {
+    toast("The counter is full of those!");
+    return;
+  }
+  if (!out.ok && out.reason === "topping") {
+    toast("That topping goes on a different treat.");
+    return;
+  }
+  if (!out.ok) {
+    const k = ui.kitchen || blankKitchen();
+    toast(k.drink ? "Finish the drink first!" : k.treat ? "Now pick a topping!" : "Pick a treat or a drink!");
+    return;
+  }
+  state = out.state;
+  ui.kitchen = blankKitchen();
+  toast("On the counter!");
+  blip(640, 0.08);
+  save(state);
+  render();
+}
+
+function serveFromCounter(key) {
+  if (ui.busy || ui.screen !== "play" || !state.season) return;
+  const out = placeFromCounter(state, key);
+  if (!out.ok && out.reason === "mismatch") {
+    toast("They asked for a different one!");
+    return;
+  }
+  if (!out.ok && out.reason === "short") {
+    toast(out.need > 1 ? `You need ${out.need} of those on the counter.` : "Make one more in the Kitchen!");
+    return;
+  }
+  if (!out.ok) return;
+  state = out.state;
+  blip(520, 0.08);
+  toast("From the counter!");
+  const plate = state.season.plate || {};
+  const order = state.season.order;
+  if (plate.treat === order.treat) maybeAdvance("treat");
+  if (plate.topping === order.topping) maybeAdvance("topping");
   save(state);
   render();
 }
@@ -695,10 +849,11 @@ function openSeasonPlay(forceTutorial) {
   ui.pause = false;
   ui.musicOpen = false;
   ui.idleHint = null;
-  state = setPlate(state, { treat: null, topping: null });
   ui.tutorial = state.tutorialOn && (forceTutorial || !state.tutorialSeen) ? { index: 0 } : null;
   ui.lastInput = performance.now();
   handKey = "";
+  state = returnPlateStock(state);
+  state = setPlate(state, { treat: null, topping: null });
   save(state);
   beginCustomer();
   if (freshSeason) toast(`+${money(SEASON_START_BONUS)} for the new season!`, true);
@@ -747,23 +902,53 @@ function idleHint() {
     return { target: "back", text: "Tap Back." };
   }
   if (ui.screen === "orders") return mailHint();
+  if (ui.screen === "kitchen") return kitchenHint();
   if (ui.screen === "play" && state.season && !ui.pause) {
     if (ui.timeUp) return { target: "claim", text: "Tap for your unlock!" };
     const order = state.season.order;
     const plate = state.season.plate || {};
-    if (order && missingIngredients(state.pantry, orderNeeds(order)).length) {
-      return { target: "shop", text: "Tap Shop to buy." };
+    const qty = order?.qty || 1;
+    const treatReady = plate.treat === order?.treat && plate.topping === order?.topping;
+    const treatStock = order ? stockCount(state.stock, treatStockKey(order.treat, order.topping)) : 0;
+    if (!treatReady) {
+      if (!plate.fromStockTreat && treatStock >= qty) return { target: "counter-treat", text: "Tap the one on your counter." };
+      if (!plate.fromStockTreat && treatStock > 0 && treatStock < qty) return { target: "kitchen", text: "Make one more in the Kitchen." };
+      if (!canFillOrder(state)) return { target: "shop", text: "Tap Shop to buy." };
+      if (plate.treat !== order?.treat) return { target: "treat", text: "Tap this treat." };
+      return { target: "topping", text: "Tap this topping." };
     }
-    if (!plate.treat) return { target: "treat", text: "Tap this treat." };
-    if (!plate.topping) return { target: "topping", text: "Tap this topping." };
     if (order?.drink && plate.drink !== order.drink) {
+      const drinkStock = stockCount(state.stock, drinkStockKey(order.drink, order.float));
+      if (!plate.fromStockDrink && drinkStock >= 1) return { target: "counter-drink", text: "Tap the drink on your counter." };
+      if (!canFillOrder(state)) return { target: "shop", text: "Tap Shop to buy." };
       const steps = drinkSteps(order.drink, order.float);
       const next = steps[(plate.sips || []).length];
       return { target: "sip", text: next?.hint || "Tap the next step!" };
     }
+    if (!canFillOrder(state)) return { target: "shop", text: "Tap Shop to buy." };
     return { target: "serve", text: "Tap Serve!" };
   }
   return null;
+}
+
+function kitchenHint() {
+  const k = ui.kitchen || blankKitchen();
+  if (!k.mode) return { target: "kitchen-treats", text: "Tap Make a treat or Make a drink." };
+  if (k.mode === "treat") {
+    if (!k.treat) return { target: "treat", text: "Tap a treat." };
+    if (!k.topping) return { target: "topping", text: "Tap a topping." };
+    if (missingIngredients(state.pantry, totalNeeds(k.treat, k.topping, 1)).length) return { target: "shop", text: "Tap Shop to buy." };
+    return { target: "counter-put", text: "Tap Put on the counter." };
+  }
+  if (!k.drink) return { target: "drink", text: "Tap a drink." };
+  const required = requiredDrinkSteps(k.drink, k.float);
+  const done = required.length > 0 && required.every((step, index) => k.sips?.[index] === step.id);
+  if (!done) {
+    const next = required[(k.sips || []).length];
+    return { target: "sip", text: next?.hint || "Tap the next step!" };
+  }
+  if (missingIngredients(state.pantry, totalNeeds(null, null, 1, k.drink, k.float)).length) return { target: "shop", text: "Tap Shop to buy." };
+  return { target: "counter-put", text: "Tap Put on the counter." };
 }
 
 function placeHand() {
@@ -799,7 +984,7 @@ function placeHand() {
 }
 
 function openSub(screen) {
-  if (ui.screen === "play" || ui.screen === "home" || ui.screen === "orders") ui.returnTo = ui.screen;
+  if (ui.screen === "play" || ui.screen === "home" || ui.screen === "orders" || ui.screen === "kitchen") ui.returnTo = ui.screen;
   if (screen === "shop") ui.clockShop = ui.returnTo === "play" && !!state.season;
   else ui.clockShop = false;
   ui.screen = screen;
@@ -810,7 +995,7 @@ function openSub(screen) {
 
 function goBack() {
   ui.clockShop = false;
-  if (ui.returnTo === "orders") ui.screen = "orders";
+  if (ui.returnTo === "orders" || ui.returnTo === "kitchen") ui.screen = ui.returnTo;
   else ui.screen = ui.returnTo === "play" && state.season ? "play" : "home";
   render();
 }
@@ -1037,6 +1222,33 @@ function handle(act, id) {
     openSub("orders");
     return;
   }
+  if (act === "kitchen") {
+    if (!ui.kitchen) ui.kitchen = blankKitchen();
+    openSub("kitchen");
+    return;
+  }
+  if (act === "kitchen-mode") {
+    ui.kitchen = { ...blankKitchen(), mode: id === "drink" ? "drink" : "treat" };
+    render();
+    return;
+  }
+  if (act === "kitchen-reset") {
+    ui.kitchen = blankKitchen();
+    render();
+    return;
+  }
+  if (act === "kitchen-drink") {
+    pickKitchenDrink(id);
+    return;
+  }
+  if (act === "kitchen-put") {
+    putKitchenItem();
+    return;
+  }
+  if (act === "serve-stock") {
+    serveFromCounter(id);
+    return;
+  }
   if (act === "open-order") {
     const index = Number(id);
     if (!state.mail?.[index]) return;
@@ -1081,6 +1293,7 @@ function handle(act, id) {
     return;
   }
   if (act === "clear" && state.season && !ui.busy) {
+    state = returnPlateStock(state);
     state = setPlate(state, { treat: null, topping: null });
     save(state);
     render();
@@ -1189,7 +1402,7 @@ function textBtn(act, label, cls = "", id = "", hint = "") {
   const idAttr = id ? ` data-id="${esc(id)}"` : "";
   const hintAttr = hint ? ` data-hint="${esc(hint)}"` : "";
   const next = hint && activeHint()?.target === hint ? " is-next" : "";
-  const icons = { shop: shopSvg, recipes: bookSvg, settings: gearSvg, music: noteSvg, orders: boxSvg };
+  const icons = { shop: shopSvg, recipes: bookSvg, settings: gearSvg, music: noteSvg, orders: boxSvg, kitchen: kitchenSvg };
   const draw = icons[act];
   const inner = draw
     ? `<span class="btn-with-icon">${draw(22)}<span>${esc(label)}</span></span>`
@@ -1514,6 +1727,133 @@ function renderOrders() {
   </section>`;
 }
 
+function counterBoard({ serve = false } = {}) {
+  const entries = Object.entries(state.stock || {}).filter(([, count]) => count > 0);
+  const order = serve ? state.season?.order : null;
+  const hintNow = activeHint();
+  const cards = entries.map(([key, count]) => {
+    const item = readStockKey(key);
+    if (!item) return "";
+    const art = item.kind === "treat"
+      ? treatSvg(item.treat, item.topping, 52)
+      : drinkSvg(item.drink, 52, item.float);
+    let hint = "";
+    if (order) {
+      if (treatStockKey(order.treat, order.topping) === key) hint = "counter-treat";
+      if (order.drink && drinkStockKey(order.drink, order.float) === key) hint = "counter-drink";
+    }
+    const next = hint && hintNow?.target === hint ? " is-next" : "";
+    const hintAttr = hint ? ` data-hint="${hint}"` : "";
+    if (!serve) {
+      return `<div class="choice counter-card${hint ? " is-match" : ""}">
+        ${art}
+        <span class="name">${esc(stockLabel(key))}</span>
+        <b class="count">${count}</b>
+      </div>`;
+    }
+    return `<button type="button" class="choice counter-card${hint ? " is-match" : ""}${next}" data-act="serve-stock" data-id="${esc(key)}"${hintAttr}>
+      ${art}
+      <span class="name">${esc(stockLabel(key))}</span>
+      <b class="count">${count}</b>
+    </button>`;
+  }).join("");
+  const empty = serve
+    ? `<p class="fine">Nothing on the counter yet. You can still make this order here.</p>`
+    : `<p class="fine">Nothing ready yet. Make a treat or a drink!</p>`;
+  const kitchen = serve && !ui.tutorial ? textBtn("kitchen", "Kitchen", "btn-ghost", "", "kitchen") : "";
+  return `<div class="counter-board" data-counter="${entries.length ? "stock" : "empty"}" data-marker="${esc(KITCHEN_MARKER)}">
+    <div class="counter-head"><p class="row-label">On the counter</p>${kitchen}</div>
+    ${entries.length ? `<div class="scroller${serve && (hintNow?.target === "counter-treat" || hintNow?.target === "counter-drink") ? " has-arrow" : ""}" data-scroller="counter">${cards}</div>` : empty}
+  </div>`;
+}
+
+function homeCounter() {
+  if (!Object.values(state.stock || {}).some((count) => count > 0)) return "";
+  return counterBoard({ serve: false });
+}
+
+function renderKitchen() {
+  const k = ui.kitchen || blankKitchen();
+  const hint = activeHint();
+  let treatHinted = false;
+  const treats = TREATS.map((treat) => {
+    const locked = treat.unlockLevel > state.level;
+    const on = k.treat === treat.id;
+    const guide = !k.treat && !locked && !treatHinted;
+    if (guide) treatHinted = true;
+    const next = guide && hint?.target === "treat" ? " is-next" : "";
+    return `<button type="button" class="choice ${on ? "is-on" : ""} ${locked ? "is-locked" : ""}${next}" data-act="pick-treat" data-id="${treat.id}" ${guide ? 'data-hint="treat"' : ""} aria-pressed="${on}">
+      ${treatSvg(treat.id, "plain", 52)}
+      <span class="name">${esc(treat.name)}</span>
+      ${locked ? `<em>Lv ${treat.unlockLevel}</em>` : ""}
+    </button>`;
+  }).join("");
+  const toppingSource = k.treat ? toppingsFor(k.treat, state.level) : [];
+  const toppings = toppingSource.map((top, index) => {
+    const on = k.topping === top.id;
+    const guide = !k.topping && index === 0;
+    const next = guide && hint?.target === "topping" ? " is-next" : "";
+    return `<button type="button" class="choice ${on ? "is-on" : ""}${next}" data-act="pick-topping" data-id="${top.id}" ${guide ? 'data-hint="topping"' : ""} aria-pressed="${on}">
+      ${toppingSvg(top.id, 48)}
+      <span class="name">${esc(top.name)}</span>
+    </button>`;
+  }).join("");
+  let drinkHinted = false;
+  const drinks = DRINKS.map((drink) => {
+    const locked = drink.unlockLevel > state.level;
+    const on = k.drink === drink.id;
+    const guide = !k.drink && !locked && !drinkHinted;
+    if (guide) drinkHinted = true;
+    const next = guide && hint?.target === "drink" ? " is-next" : "";
+    return `<button type="button" class="choice ${on ? "is-on" : ""} ${locked ? "is-locked" : ""}${next}" data-act="kitchen-drink" data-id="${drink.id}" ${guide ? 'data-hint="drink"' : ""} aria-pressed="${on}">
+      ${drinkSvg(drink.id, 52)}
+      <span class="name">${esc(drink.name)}</span>
+    </button>`;
+  }).join("");
+  const steps = k.drink ? drinkSteps(k.drink, k.drink === "hot-chocolate" ? "marshmallow" : k.float) : [];
+  const doneSips = k.sips || [];
+  const required = k.drink ? requiredDrinkSteps(k.drink, k.float) : [];
+  const nextSip = required[doneSips.length];
+  const sipButtons = steps.map((step) => {
+    const done = doneSips.includes(step.id);
+    const current = step.id === nextSip?.id;
+    const fresh = ui.freshSip === step.id ? " is-fresh" : "";
+    return `<button type="button" class="btn sip-step ${done ? "is-done" : ""}${current && hint?.target === "sip" ? " is-next" : ""}${fresh}" data-act="sip" data-id="${step.id}" ${current ? 'data-hint="sip"' : ""} aria-pressed="${done}">
+      ${sipSvg(step.id, 56)}
+      <span class="name">${esc(step.name)}</span>
+    </button>`;
+  }).join("");
+  const readyTreat = k.mode === "treat" && k.treat && k.topping;
+  const readyDrink = k.mode === "drink" && k.drink && required.length > 0 && required.every((step, index) => doneSips[index] === step.id);
+  const preview = readyTreat
+    ? treatSvg(k.treat, k.topping, 78)
+    : (k.drink && doneSips.length ? drinkSvg(k.drink, 72, k.float) : emptyPlateSvg(78));
+  const previewName = readyTreat
+    ? stockLabel(treatStockKey(k.treat, k.topping))
+    : (k.drink ? stockLabel(drinkStockKey(k.drink, k.float)) : "Your tray");
+  return `<section class="screen sub" data-screen="kitchen" data-marker="${esc(KITCHEN_MARKER)}">
+    <header class="topbar">${textBtn("back", "Back", "", "", "back")}<h2>Kitchen</h2><span class="pill">${money(state.coins)}</span></header>
+    <p class="lead">Make a treat or a drink, then put it on the counter.</p>
+    ${counterBoard({ serve: false })}
+    ${k.mode ? textBtn("kitchen-reset", "Pick something else", "btn-quiet") : ""}
+    ${k.mode ? "" : `<div class="kitchen-picks">
+      ${textBtn("kitchen-mode", "Make a treat", "btn-go", "treat", "kitchen-treats")}
+      ${textBtn("kitchen-mode", "Make a drink", "", "drink")}
+    </div>`}
+    ${k.mode === "treat" ? `<p class="row-label">Treats</p><div class="scroller" data-scroller="kitchen-treats">${treats}</div>` : ""}
+    ${k.mode === "treat" && k.treat ? `<p class="row-label">Topping</p><div class="scroller" data-scroller="kitchen-toppings">${toppings}</div>` : ""}
+    ${k.mode === "drink" ? `<p class="row-label">Drinks</p><div class="scroller" data-scroller="kitchen-drinks">${drinks}</div>` : ""}
+    ${k.mode === "drink" && steps.length ? `<p class="row-label">Make the ${esc(getDrink(k.drink)?.name || "drink")}</p><div class="sip-row" data-scroller="kitchen-sips">${sipButtons}</div>` : ""}
+    ${k.mode ? `<div class="plate-row">
+      <div class="plate">${preview}</div>
+      <div><strong>${esc(previewName)}</strong><span>${readyTreat || readyDrink ? "Ready for the counter" : "Keep tapping"}</span></div>
+    </div>` : ""}
+    ${k.mode ? textBtn("kitchen-put", "Put on the counter", "btn-go", "", "counter-put") : ""}
+    ${pantryHtml()}
+    ${textBtn("shop", "Shop", "", "", "shop")}
+  </section>`;
+}
+
 function renderHome() {
   const timeUp = seasonTimeUp(state.season);
   const inSeason = !!state.season && !timeUp;
@@ -1550,6 +1890,8 @@ function renderHome() {
     </div>
     ${seasonMeter("season-meter-home")}
     ${primary}
+    <div class="btn-row">${textBtn("kitchen", "Kitchen", "btn-kitchen")}</div>
+    ${homeCounter()}
     <p class="fine">Each Selling Season is ${esc(formatDuration(SEASON_PLAY_MS))} of baking. Close the game whenever you want. The minutes add up on this iPad.</p>
     <div class="btn-row">
       ${textBtn("shop", "Shop")}
@@ -1574,7 +1916,7 @@ function renderPlay() {
   const described = describeOrder(order);
   const plate = season.plate || { treat: null, topping: null };
   const line = ui.bubble || described.line;
-  const canFill = missingIngredients(state.pantry, orderNeeds(order)).length === 0;
+  const canFill = canFillOrder(state);
   const hint = activeHint();
   const treats = TREATS.map((treat) => {
     const locked = treat.unlockLevel > state.level;
@@ -1610,12 +1952,20 @@ function renderPlay() {
     </button>`;
   }).join("");
   const drinkReady = !order.drink || plate.drink === order.drink;
-  const needs = plate.treat && plate.topping && drinkReady
-    ? describeNeeds(totalNeeds(plate.treat, plate.topping, order.qty, plate.drink, plate.float))
+  const liveNeeds = plate.treat && plate.topping && drinkReady
+    ? totalNeeds(
+      plate.fromStockTreat ? null : plate.treat,
+      plate.fromStockTreat ? null : plate.topping,
+      order.qty,
+      plate.fromStockDrink ? null : plate.drink,
+      plate.fromStockDrink ? null : plate.float,
+    )
+    : null;
+  const fromCounter = plate.fromStockTreat || plate.fromStockDrink;
+  const needs = liveNeeds
+    ? (describeNeeds(liveNeeds) || (fromCounter ? "From the counter" : "Ready to serve"))
     : (plate.treat && plate.topping && order.drink ? (nextSip?.hint || "Make their drink") : "Pick a treat and a topping");
-  const missing = plate.treat && plate.topping && drinkReady
-    ? missingIngredients(state.pantry, totalNeeds(plate.treat, plate.topping, order.qty, plate.drink, plate.float))
-    : [];
+  const missing = liveNeeds ? missingIngredients(state.pantry, liveNeeds) : [];
   const needNote = missing.length
     ? `Need ${missing.map((item) => `${item.short} ${item.name.toLowerCase()}`).join(", ")}`
     : needs;
@@ -1627,6 +1977,7 @@ function renderPlay() {
       <h2>Paused</h2>
       <p>The season clock is paused. Your minutes stay saved.</p>
       ${textBtn("resume", "Keep baking", "btn-go")}
+      ${textBtn("kitchen", "Kitchen")}
       ${textBtn("shop", "Shop")}
       ${textBtn("orders", "Orders")}
       ${textBtn("recipes", "Recipes")}
@@ -1670,6 +2021,7 @@ function renderPlay() {
       <div class="dock">
         <div class="dock-main">
           ${timeBanner}
+          ${ui.tutorial && !Object.values(state.stock || {}).some((count) => count > 0) ? "" : counterBoard({ serve: true })}
           <div class="plate-row">
             <div class="plate">
               ${plate.treat ? treatSvg(plate.treat, plate.topping || "plain", 78) : emptyPlateSvg(78)}
@@ -1819,6 +2171,7 @@ function renderHelp() {
       <li><b>4.</b> A Selling Season is ${esc(formatDuration(SEASON_PLAY_MS))} of baking and shopping. Leave whenever you want. The minutes are saved, and they add up.</li>
       <li><b>5.</b> When the season timer fills, you unlock something new. The bakery never closes.</li>
       <li><b>6.</b> Orders are calm mail requests. There is no timer. Make each item, put it in the box, close it, pick a ribbon, and tap Ship. The sticker uses your baker name. The Selling Season clock waits while Orders is open.</li>
+      <li><b>7.</b> The Kitchen is where you make treats and drinks ahead of time. Tap Put on the counter. During a Selling Season, tap the matching one on the counter to serve it. You can still make the order fresh if the counter is empty. The season clock waits while the Kitchen is open.</li>
     </ol>
     ${textBtn("howto", "Show me how", "btn-go")}
     ${textBtn("howto-card", "Show the steps")}
@@ -1911,6 +2264,7 @@ function render() {
   });
   const screen = state.season && ui.screen === "play" ? renderPlay()
     : ui.screen === "orders" ? renderOrders()
+    : ui.screen === "kitchen" ? renderKitchen()
     : ui.screen === "shop" ? renderShop()
     : ui.screen === "recipes" ? renderRecipes()
     : ui.screen === "settings" ? renderSettings()

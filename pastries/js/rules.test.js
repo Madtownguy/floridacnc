@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CUSTOM_ORDER_CHANCE, DRINK_ORDER_CHANCE, DRINKS, GAME_VERSION, MUSIC_TRACKS, PARTY_EVENTS, SEASON_PLAY_MS, SEASON_START_BONUS, STORAGE_KEY, TREAT_UNLOCK_ORDER, TUTORIAL_STEPS, UPDATES, bakeryStickerText, cleanBakerName } from "./data.js";
+import { CUSTOM_ORDER_CHANCE, DRINK_ORDER_CHANCE, DRINKS, GAME_VERSION, KITCHEN_MARKER, MUSIC_TRACKS, PARTY_EVENTS, SEASON_PLAY_MS, SEASON_START_BONUS, STORAGE_KEY, TREAT_UNLOCK_ORDER, TUTORIAL_STEPS, UPDATES, bakeryStickerText, cleanBakerName } from "./data.js";
 import {
   addPlaytime,
   applySip,
@@ -19,6 +19,7 @@ import {
   takeResolution,
   tryServe,
   tutorialOrder,
+  withOrder,
   drinkSteps,
   unlockedTreats,
   rollMailJob,
@@ -37,6 +38,16 @@ import {
   customPay,
   customNote,
   setCustomDecor,
+  putOnCounter,
+  placeFromCounter,
+  returnPlateStock,
+  releaseCounterTreat,
+  kitchenSip,
+  treatStockKey,
+  drinkStockKey,
+  markLeave,
+  setPlate,
+  canFillOrder,
 } from "./rules.js";
 import { load, save } from "./state.js";
 
@@ -698,13 +709,13 @@ test("matcha, pancakes, ribbons, and the bakery sticker stay with her save", () 
 });
 
 test("what's new shows once per version and keeps the bakery", () => {
-  assert.equal(GAME_VERSION, "7");
+  assert.equal(GAME_VERSION, "8");
   assert.equal(UPDATES[0].version, GAME_VERSION);
   assert.deepEqual(UPDATES[0].lines, [
-    "Selling Seasons are now 15 minutes!",
+    "New Kitchen! Make treats and drinks, put them on your counter, then sell them.",
   ]);
-  assert.equal(UPDATES[1].version, "6");
-  assert.equal(UPDATES[2].version, "5");
+  assert.equal(UPDATES[1].version, "7");
+  assert.equal(UPDATES[2].version, "6");
   assert.equal(newGame().seenVersion, "");
   assert.equal(newGame().guideOn, true);
   assert.equal(newGame().howToSeen, false);
@@ -951,4 +962,157 @@ test("more than half of new orders are custom cakes, and one stays available", (
   assert.notEqual(shipped.state.mail[0].id, "only-party");
   assert.equal(shipped.state.mail[1].id, plain.id);
   assert.equal(shipped.state.coins, 20 + shipped.pay);
+});
+
+test("kitchen stock spends ingredients once and old saves still load", () => {
+  assert.equal(KITCHEN_MARKER, "pastries-kitchen-counter-v8");
+  const fresh = newGame();
+  assert.deepEqual(fresh.stock, {});
+  const baked = putOnCounter(fresh, { treat: "cupcake", topping: "strawberry" });
+  assert.equal(baked.ok, true);
+  assert.equal(baked.state.stock[treatStockKey("cupcake", "strawberry")], 1);
+  assert.equal(baked.state.pantry.flour, fresh.pantry.flour - 1);
+  assert.equal(baked.state.pantry.fruit, fresh.pantry.fruit - 1);
+  assert.equal(baked.state.coins, fresh.coins);
+  const again = putOnCounter(baked.state, { treat: "cupcake", topping: "strawberry" });
+  assert.equal(again.state.stock[treatStockKey("cupcake", "strawberry")], 2);
+
+  const short = putOnCounter({ ...fresh, pantry: { ...fresh.pantry, flour: 0 } }, { treat: "cupcake", topping: "plain" });
+  assert.equal(short.ok, false);
+  assert.equal(short.reason, "short");
+  assert.deepEqual(short.state.stock, {});
+  assert.equal(short.state.pantry.flour, 0);
+  const locked = putOnCounter(fresh, { treat: "cake", topping: "plain" });
+  assert.equal(locked.ok, false);
+  assert.equal(locked.reason, "locked");
+
+  let drink = { drink: "milk", float: null, sips: [] };
+  const wrong = kitchenSip(drink, "pour-milk");
+  assert.equal(wrong.result, "hint");
+  drink = kitchenSip(drink, "glass").draft;
+  drink = kitchenSip(drink, "pour-milk").draft;
+  const poured = putOnCounter(again.state, drink);
+  assert.equal(poured.ok, true);
+  assert.equal(poured.state.stock[drinkStockKey("milk")], 1);
+  assert.equal(poured.state.pantry.milk, again.state.pantry.milk - 1);
+  assert.equal(poured.state.pantry.flour, again.state.pantry.flour);
+
+  let cocoa = { drink: "hot-chocolate", float: null, sips: [] };
+  for (const step of ["mug", "cocoa", "hot-milk", "stir", "marshmallow"]) cocoa = kitchenSip(cocoa, step).draft;
+  const fancy = putOnCounter(poured.state, cocoa);
+  assert.equal(fancy.ok, true);
+  assert.equal(fancy.state.stock[drinkStockKey("hot-chocolate", "marshmallow")], 1);
+
+  let selling = { ...fancy.state, tutorialDone: true };
+  selling = startSeason(selling, () => 0.9);
+  const beforeCoins = selling.coins;
+  selling = withOrder(selling, {
+    treat: "cupcake", topping: "strawberry", qty: 1, customer: "sunny", vip: false, drink: "milk", float: null,
+  });
+  const treatKey = treatStockKey("cupcake", "strawberry");
+  const drinkKey = drinkStockKey("milk");
+  const placedTreat = placeFromCounter(selling, treatKey);
+  assert.equal(placedTreat.ok, true);
+  assert.equal(placedTreat.state.stock[treatKey], 1);
+  assert.equal(placedTreat.state.season.plate.fromStockTreat, true);
+  const placedDrink = placeFromCounter(placedTreat.state, drinkKey);
+  assert.equal(placedDrink.ok, true);
+  assert.equal(placedDrink.state.stock[drinkKey], undefined);
+  const pantryBeforeServe = { ...placedDrink.state.pantry };
+  const served = tryServe(placedDrink.state, { fast: false });
+  assert.equal(served.result, "match");
+  assert.deepEqual(served.state.pantry, pantryBeforeServe);
+  assert.ok(served.state.coins > beforeCoins);
+
+  let handmade = withOrder(served.state, {
+    treat: "cookie", topping: "chocolate", qty: 1, customer: "pip", vip: false, drink: null, float: null,
+  });
+  const flour = handmade.pantry.flour;
+  handmade = setPlate(handmade, { treat: "cookie", topping: "chocolate" });
+  const made = tryServe(handmade, { fast: false });
+  assert.equal(made.result, "match");
+  assert.equal(made.state.pantry.flour, flour - 1);
+  assert.equal(made.state.pantry.chocolate, handmade.pantry.chocolate - 2);
+
+  let mixed = putOnCounter(made.state, { treat: "cookie", topping: "plain" });
+  mixed = withOrder(mixed.state, {
+    treat: "cookie", topping: "plain", qty: 1, customer: "sunny", vip: false, drink: "milk", float: null,
+  });
+  let milk = { drink: "milk", float: null, sips: [] };
+  milk = kitchenSip(milk, "glass").draft;
+  milk = kitchenSip(milk, "pour-milk").draft;
+  const milkPantry = mixed.pantry.milk;
+  const onlyTreat = placeFromCounter(mixed, treatStockKey("cookie", "plain"));
+  onlyTreat.state = setPlate(onlyTreat.state, {
+    ...onlyTreat.state.season.plate,
+    drink: "milk",
+    float: null,
+    sips: milk.sips,
+    fromStockTreat: true,
+    fromStockDrink: false,
+  });
+  const mixedServe = tryServe(onlyTreat.state, { fast: false });
+  assert.equal(mixedServe.result, "match");
+  assert.equal(mixedServe.state.pantry.flour, onlyTreat.state.pantry.flour);
+  assert.equal(mixedServe.state.pantry.milk, milkPantry - 1);
+
+  let batch = putOnCounter(mixedServe.state, { treat: "cupcake", topping: "plain" });
+  batch = withOrder(batch.state, {
+    treat: "cupcake", topping: "plain", qty: 2, customer: "sunny", vip: false, drink: null, float: null,
+  });
+  const one = placeFromCounter(batch, treatStockKey("cupcake", "plain"));
+  assert.equal(one.ok, false);
+  assert.equal(one.reason, "short");
+  assert.equal(one.state.stock[treatStockKey("cupcake", "plain")], 1);
+  const second = putOnCounter(batch, { treat: "cupcake", topping: "plain" });
+  const both = placeFromCounter(second.state, treatStockKey("cupcake", "plain"));
+  assert.equal(both.ok, true);
+  assert.equal(both.state.stock[treatStockKey("cupcake", "plain")], undefined);
+  const batchFlour = both.state.pantry.flour;
+  const batchServe = tryServe(both.state, { fast: false });
+  assert.equal(batchServe.result, "match");
+  assert.equal(batchServe.state.pantry.flour, batchFlour);
+
+  let held = putOnCounter(batchServe.state, { treat: "cupcake", topping: "plain" });
+  assert.equal(held.ok, true);
+  held = withOrder(held.state, {
+    treat: "cupcake", topping: "plain", qty: 1, customer: "sunny", vip: false, drink: null, float: null,
+  });
+  held = placeFromCounter(held, treatStockKey("cupcake", "plain")).state;
+  assert.equal(canFillOrder(held), true);
+  const changed = releaseCounterTreat(held);
+  assert.equal(changed.stock[treatStockKey("cupcake", "plain")], 1);
+  assert.equal(changed.season.plate.fromStockTreat, false);
+  held = placeFromCounter(changed, treatStockKey("cupcake", "plain")).state;
+  const left = markLeave(held);
+  assert.equal(left.stock[treatStockKey("cupcake", "plain")], 1);
+  assert.equal(left.season.plate.fromStockTreat, false);
+
+  held = placeFromCounter(withOrder(left, {
+    treat: "cupcake", topping: "plain", qty: 1, customer: "sunny", vip: false, drink: null, float: null,
+  }), treatStockKey("cupcake", "plain")).state;
+  held = setPlate(held, { treat: "cookie", topping: "chocolate", fromStockTreat: true });
+  const missed = tryServe(held, { fast: false });
+  assert.equal(missed.result, "mismatch");
+  assert.equal(missed.state.stock[treatStockKey("cupcake", "plain")], 1);
+
+  const returned = returnPlateStock(placeFromCounter(missed.state, treatStockKey("cupcake", "plain")).state);
+  assert.equal(returned.stock[treatStockKey("cupcake", "plain")], 1);
+
+  const store = memory();
+  store.setItem(STORAGE_KEY, JSON.stringify({ v: 1, coins: 41, level: 2, pantry: { flour: 3 } }));
+  const loaded = load(store);
+  assert.equal(loaded.coins, 41);
+  assert.equal(loaded.level, 2);
+  assert.equal(loaded.pantry.flour, 3);
+  assert.deepEqual(loaded.stock, {});
+  save({
+    ...loaded,
+    stock: { "treat:cookie:chocolate": 2, nope: 9, "treat:cupcake:nope": 4, "drink:milk": 1 },
+  }, store);
+  const kept = load(store);
+  assert.equal(kept.stock["treat:cookie:chocolate"], 2);
+  assert.equal(kept.stock["drink:milk"], 1);
+  assert.equal(kept.stock.nope, undefined);
+  assert.equal(kept.coins, 41);
 });
