@@ -1464,7 +1464,7 @@ function pantryHtml() {
   return `<div class="scroller pantry" data-scroller="pantry">${INGREDIENTS.map((item) => {
     const n = state.pantry[item.id] || 0;
     const cls = n === 0 ? "is-out" : n === 1 ? "is-low" : "";
-    return `<span class="chip ${cls}">${item.emoji} ${esc(item.name)} <b>${n}</b></span>`;
+    return `<span class="chip ${cls}"><span class="chip-emoji" aria-hidden="true">${item.emoji}</span><span class="chip-name">${esc(item.name)}</span><b>${n}</b></span>`;
   }).join("")}</div>`;
 }
 
