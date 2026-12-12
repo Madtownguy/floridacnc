@@ -467,6 +467,16 @@ export function coinSvg(size = 20) {
   </svg>`;
 }
 
+export function kitchenSvg(size = 22) {
+  return `<svg class="btn-mark" viewBox="0 0 32 32" width="${size}" height="${size}" aria-hidden="true">
+    <rect x="3" y="18" width="26" height="9" rx="2" fill="#fff6ee" stroke="#5c3a32" stroke-width="2"/>
+    <path d="M6 18 v-3 h20 v3" fill="#ffe0ee" stroke="#5c3a32" stroke-width="2" stroke-linejoin="round"/>
+    <ellipse cx="16" cy="14" rx="7" ry="4.2" fill="#ffd6e7" stroke="#5c3a32" stroke-width="2"/>
+    <path d="M11 13.2 h10" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>
+    <circle cx="16" cy="13.2" r="1.3" fill="#ff7aa2"/>
+  </svg>`;
+}
+
 export function shopSvg(size = 22) {
   return `<svg class="shop-mark" viewBox="0 0 32 32" width="${size}" height="${size}" aria-hidden="true">
     <rect x="4" y="13" width="24" height="15" rx="2.5" fill="#fff6ee" stroke="#5c3a32" stroke-width="2"/>

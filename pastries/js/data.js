@@ -42,9 +42,21 @@ export const STORAGE_KEY = "pastries-and-more-v1";
  * with that same version. The card lists that entry's lines once,
  * the first time the game opens after the version changes.
  */
-export const GAME_VERSION = "7";
+export const GAME_VERSION = "8";
+
+/**
+ * Search marker for the kitchen update. It stays in this file so a
+ * deployed copy of pastries/js/data.js can be checked for this string.
+ */
+export const KITCHEN_MARKER = "pastries-kitchen-counter-v8";
 
 export const UPDATES = [
+  {
+    version: "8",
+    lines: [
+      "New Kitchen! Make treats and drinks, put them on your counter, then sell them.",
+    ],
+  },
   {
     version: "7",
     lines: [

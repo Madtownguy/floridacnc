@@ -66,6 +66,7 @@ export function newGame() {
     stats: { customers: 0, baked: 0, seasons: 0, best: 0 },
     season: null,
     mail: [],
+    stock: {},
     seenVersion: "",
   };
 }
@@ -112,6 +113,8 @@ export function normalize(data) {
               drink: made ? orderDrink : null,
               float: made ? keptFloat(orderDrink, sips.includes("matcha-milk") ? "milk" : orderFloat) : null,
               sips,
+              fromStockTreat: !!season.plate?.fromStockTreat && season.plate?.treat === order.treat && season.plate?.topping === order.topping,
+              fromStockDrink: !!season.plate?.fromStockDrink && made,
             },
             order: {
               qty: order.qty === 2 ? 2 : 1,
@@ -150,6 +153,7 @@ export function normalize(data) {
     seenVersion: cleanSeenVersion(data.seenVersion),
     mail: normalizeMail(data.mail, { level: clampInt(data.level, 1, 9999, 1) }),
     pantry: { ...base.pantry, ...(data.pantry || {}) },
+    stock: cleanStock(data.stock),
     upgrades: { ...base.upgrades, ...(data.upgrades || {}) },
     decor: { ...(data.decor || {}) },
     stats: { ...base.stats, ...(data.stats || {}) },
@@ -434,6 +438,260 @@ export function subtractPantry(pantry, needs) {
   return next;
 }
 
+/** One finished treat on the counter. Ingredients were already used. */
+export function treatStockKey(treatId, toppingId) {
+  return `treat:${treatId}:${toppingId}`;
+}
+
+/** One finished drink on the counter, including marshmallow or milk when it has them. */
+export function drinkStockKey(drinkId, floatId) {
+  const float = keptFloat(drinkId, floatId);
+  return float ? `drink:${drinkId}:${float}` : `drink:${drinkId}`;
+}
+
+export function readStockKey(key) {
+  return parseStockKey(key);
+}
+
+export function stockCount(stock, key) {
+  const n = stock?.[key];
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function stockLabel(key) {
+  const item = parseStockKey(key);
+  if (!item) return "";
+  if (item.kind === "treat") {
+    const treat = getTreat(item.treat);
+    const topping = getTopping(item.topping);
+    if (!treat || !topping) return "";
+    return topping.id === "plain" ? `${topping.name} ${treat.name}` : `${treat.name} · ${topping.name}`;
+  }
+  const drink = getDrink(item.drink);
+  if (!drink) return "";
+  if (item.float === "marshmallow") return `${drink.name} · marshmallow`;
+  if (item.float === "milk") return `${drink.name} · milk`;
+  return drink.name;
+}
+
+function parseStockKey(key) {
+  if (typeof key !== "string") return null;
+  const parts = key.split(":");
+  if (parts[0] === "treat" && parts.length === 3) {
+    const treat = getTreat(parts[1]);
+    const topping = getTopping(parts[2]);
+    if (!treat || !topping || !treat.toppings.includes(topping.id)) return null;
+    return { kind: "treat", treat: treat.id, topping: topping.id };
+  }
+  if (parts[0] === "drink" && (parts.length === 2 || parts.length === 3)) {
+    const drink = getDrink(parts[1]);
+    if (!drink) return null;
+    const float = parts.length === 3 ? keptFloat(drink.id, parts[2]) : null;
+    if (parts.length === 3 && !float) return null;
+    return { kind: "drink", drink: drink.id, float };
+  }
+  return null;
+}
+
+export function cleanStock(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [key, count] of Object.entries(raw)) {
+    const item = parseStockKey(key);
+    if (!item) continue;
+    const n = clampInt(count, 0, 24, 0);
+    if (n <= 0) continue;
+    const canon = item.kind === "treat" ? treatStockKey(item.treat, item.topping) : drinkStockKey(item.drink, item.float);
+    out[canon] = Math.min(24, (out[canon] || 0) + n);
+  }
+  return out;
+}
+
+function bumpStock(stock, key, delta) {
+  const next = { ...(stock || {}) };
+  const n = (next[key] || 0) + delta;
+  if (n <= 0) delete next[key];
+  else next[key] = Math.min(24, n);
+  return next;
+}
+
+function kitchenDrinkReady(draft) {
+  if (!draft?.drink || !getDrink(draft.drink)) return false;
+  const required = requiredDrinkSteps(draft.drink, draft.float);
+  return required.length > 0 && required.every((step, index) => draft.sips?.[index] === step.id);
+}
+
+/**
+ * Finish a kitchen recipe onto the counter.
+ * draft is { treat, topping } or { drink, float, sips }.
+ * Ingredients are spent here, once.
+ */
+export function putOnCounter(state, draft) {
+  if (draft?.drink && !draft?.treat) {
+    const drink = getDrink(draft.drink);
+    if (!drink || drink.unlockLevel > state.level) return { state, ok: false, reason: "locked" };
+    if (!kitchenDrinkReady(draft)) return { state, ok: false, reason: "incomplete" };
+    const key = drinkStockKey(draft.drink, draft.float);
+    if (stockCount(state.stock, key) >= 24) return { state, ok: false, reason: "full" };
+    const needs = totalNeeds(null, null, 1, draft.drink, draft.float);
+    const missing = missingIngredients(state.pantry, needs);
+    if (missing.length) return { state, ok: false, reason: "short", missing };
+    return {
+      ok: true,
+      key,
+      state: { ...state, pantry: subtractPantry(state.pantry, needs), stock: bumpStock(state.stock, key, 1) },
+    };
+  }
+  const treat = getTreat(draft?.treat);
+  const topping = getTopping(draft?.topping);
+  if (!treat || !topping) return { state, ok: false, reason: "incomplete" };
+  if (treat.unlockLevel > state.level || topping.unlockLevel > state.level) return { state, ok: false, reason: "locked" };
+  if (!treat.toppings.includes(topping.id)) return { state, ok: false, reason: "topping" };
+  const key = treatStockKey(treat.id, topping.id);
+  if (stockCount(state.stock, key) >= 24) return { state, ok: false, reason: "full" };
+  const needs = totalNeeds(treat.id, topping.id, 1);
+  const missing = missingIngredients(state.pantry, needs);
+  if (missing.length) return { state, ok: false, reason: "short", missing };
+  return {
+    ok: true,
+    key,
+    state: { ...state, pantry: subtractPantry(state.pantry, needs), stock: bumpStock(state.stock, key, 1) },
+  };
+}
+
+/** True when stock or the pantry can cover this customer's order. */
+export function canFillOrder(state) {
+  const order = state.season?.order;
+  if (!order) return true;
+  const plate = state.season.plate || {};
+  const qty = order.qty || 1;
+  const treatStocked = !!plate.fromStockTreat || stockCount(state.stock, treatStockKey(order.treat, order.topping)) >= qty;
+  const drinkStocked = !order.drink || !!plate.fromStockDrink || stockCount(state.stock, drinkStockKey(order.drink, order.float)) >= 1;
+  const needs = totalNeeds(
+    treatStocked ? null : order.treat,
+    treatStocked ? null : order.topping,
+    qty,
+    drinkStocked ? null : order.drink,
+    drinkStocked ? null : order.float,
+  );
+  return missingIngredients(state.pantry, needs).length === 0;
+}
+
+/** Put a counter item on the tray. The count drops now. Ingredients are not used again. */
+export function placeFromCounter(state, key) {
+  const season = state.season;
+  const order = season?.order;
+  if (!season || !order || season.resolved) return { state, ok: false, reason: "idle" };
+  const item = parseStockKey(key);
+  if (!item) return { state, ok: false, reason: "missing" };
+  const plate = season.plate || blankPlate();
+  if (item.kind === "treat") {
+    if (item.treat !== order.treat || item.topping !== order.topping) return { state, ok: false, reason: "mismatch" };
+    if (plate.fromStockTreat) return { state, ok: false, reason: "already" };
+    const qty = order.qty || 1;
+    if (stockCount(state.stock, key) < qty) return { state, ok: false, reason: "short", need: qty };
+    const plated = setPlate(
+      { ...state, stock: bumpStock(state.stock, key, -qty) },
+      {
+        treat: item.treat,
+        topping: item.topping,
+        drink: plate.drink || null,
+        float: plate.float || null,
+        sips: plate.sips || [],
+        fromStockTreat: true,
+        fromStockDrink: !!plate.fromStockDrink,
+      },
+    );
+    return { state: plated, ok: true };
+  }
+  if (!order.drink || item.drink !== order.drink || (item.float || null) !== (order.float || null)) {
+    return { state, ok: false, reason: "mismatch" };
+  }
+  if (plate.fromStockDrink) return { state, ok: false, reason: "already" };
+  if (stockCount(state.stock, key) < 1) return { state, ok: false, reason: "short", need: 1 };
+  const plated = setPlate(
+    { ...state, stock: bumpStock(state.stock, key, -1) },
+    {
+      treat: plate.treat || null,
+      topping: plate.topping || null,
+      drink: order.drink,
+      float: order.float || null,
+      sips: requiredDrinkSteps(order.drink, order.float).map((step) => step.id),
+      fromStockTreat: !!plate.fromStockTreat,
+      fromStockDrink: true,
+    },
+  );
+  return { state: plated, ok: true };
+}
+
+/** Put tray items that came from the counter back, if she changes her mind. */
+export function returnPlateStock(state) {
+  const plate = state.season?.plate;
+  const order = state.season?.order;
+  if (!plate || !order || (!plate.fromStockTreat && !plate.fromStockDrink)) return state;
+  let stock = state.stock || {};
+  if (plate.fromStockTreat) stock = bumpStock(stock, treatStockKey(order.treat, order.topping), order.qty || 1);
+  if (plate.fromStockDrink && order.drink) stock = bumpStock(stock, drinkStockKey(order.drink, order.float), 1);
+  return {
+    ...state,
+    stock,
+    season: {
+      ...state.season,
+      plate: { ...plate, fromStockTreat: false, fromStockDrink: false },
+    },
+  };
+}
+
+export function releaseCounterTreat(state) {
+  const plate = state.season?.plate;
+  const order = state.season?.order;
+  if (!plate?.fromStockTreat || !order) return state;
+  return {
+    ...state,
+    stock: bumpStock(state.stock, treatStockKey(order.treat, order.topping), order.qty || 1),
+    season: { ...state.season, plate: { ...plate, fromStockTreat: false } },
+  };
+}
+
+export function releaseCounterDrink(state) {
+  const plate = state.season?.plate;
+  const order = state.season?.order;
+  if (!plate?.fromStockDrink || !order?.drink) return state;
+  return {
+    ...state,
+    stock: bumpStock(state.stock, drinkStockKey(order.drink, order.float), 1),
+    season: { ...state.season, plate: { ...plate, fromStockDrink: false, drink: null, float: null, sips: [] } },
+  };
+}
+
+/** Same sip taps as a customer order. Marshmallows can be added after hot chocolate is stirred. */
+export function kitchenSip(draft, stepId) {
+  if (!draft?.drink) return { draft, result: "none", hint: "" };
+  const sips = Array.isArray(draft.sips) ? draft.sips : [];
+  if (draft.drink === "hot-chocolate" && stepId === "marshmallow") {
+    const required = requiredDrinkSteps("hot-chocolate", null);
+    const done = required.every((step, index) => sips[index] === step.id);
+    if (!done) {
+      const next = required[sips.length];
+      return { draft, result: "hint", hint: next?.hint || "Try the next step!" };
+    }
+    const on = draft.float === "marshmallow";
+    const plain = sips.filter((id) => id !== "marshmallow");
+    return {
+      draft: { ...draft, float: on ? null : "marshmallow", sips: on ? plain : [...plain, "marshmallow"] },
+      result: "made",
+      hint: "Add marshmallows!",
+    };
+  }
+  const step = advanceDrink(draft.drink, draft.float, sips.filter((id) => id !== "marshmallow"), stepId);
+  if (step.result === "hint" || step.result === "done") return { draft, result: step.result, hint: step.hint };
+  return {
+    draft: { treat: null, topping: null, drink: draft.drink, float: step.float, sips: step.sips },
+    result: step.result,
+    hint: step.hint,
+  };
+}
+
 export function describeNeeds(needs) {
   const parts = Object.entries(needs).map(([id, n]) => `${n} ${ingredientName(id).toLowerCase()}`);
   return parts.join(" · ");
@@ -503,7 +761,7 @@ export function rewardDecorForLevel(level) {
 }
 
 function blankPlate() {
-  return { treat: null, topping: null, drink: null, float: null, sips: [] };
+  return { treat: null, topping: null, drink: null, float: null, sips: [], fromStockTreat: false, fromStockDrink: false };
 }
 
 function pick(list, rng) {
@@ -1105,6 +1363,8 @@ export function applySip(state, stepId) {
       drink: step.drink,
       float: step.float,
       sips: step.sips,
+      fromStockTreat: !!state.season.plate?.fromStockTreat,
+      fromStockDrink: !!state.season.plate?.fromStockDrink && step.drink === state.season.plate?.drink,
     }),
     result: step.result,
     hint: step.hint,
@@ -1123,6 +1383,8 @@ export function setPlate(state, plate) {
         drink: plate?.drink || null,
         float: plate?.float === "marshmallow" || plate?.float === "milk" ? plate.float : null,
         sips: Array.isArray(plate?.sips) ? plate.sips.filter((id) => typeof id === "string") : [],
+        fromStockTreat: !!plate?.fromStockTreat,
+        fromStockDrink: !!plate?.fromStockDrink,
       },
     },
   };
@@ -1139,7 +1401,13 @@ export function tryServe(state, { fast = false } = {}) {
     return { state, result: "need-float" };
   }
   const servedFloat = plate.float === "milk" && season.order.drink === "matcha" ? "milk" : plate.float;
-  const needs = totalNeeds(plate.treat, plate.topping, season.order.qty || 1, plate.drink, servedFloat);
+  const needs = totalNeeds(
+    plate.fromStockTreat ? null : plate.treat,
+    plate.fromStockTreat ? null : plate.topping,
+    season.order.qty || 1,
+    plate.fromStockDrink ? null : plate.drink,
+    plate.fromStockDrink ? null : servedFloat,
+  );
   const missing = missingIngredients(state.pantry, needs);
   if (missing.length) return { state, result: "short", missing };
   const optionalMilk = season.order.drink === "matcha" && !season.order.float && plate.float === "milk";
@@ -1149,11 +1417,12 @@ export function tryServe(state, { fast = false } = {}) {
     && ((plate.float || null) === (season.order.float || null) || optionalMilk);
   if (!match) {
     const usedBell = !!(state.upgrades.secondChance && !season.usedSecondChance);
+    const back = returnPlateStock(state);
     return {
       state: {
-        ...state,
+        ...back,
         season: {
-          ...season,
+          ...back.season,
           plate: blankPlate(),
           usedSecondChance: season.usedSecondChance || usedBell,
         },
@@ -1183,7 +1452,8 @@ export function tryServe(state, { fast = false } = {}) {
 
 export function markLeave(state) {
   if (!state.season || state.season.resolved) return state;
-  return { ...state, season: { ...state.season, resolved: "leave", plate: blankPlate() } };
+  const back = returnPlateStock(state);
+  return { ...back, season: { ...back.season, resolved: "leave", plate: blankPlate() } };
 }
 
 export function takeResolution(state) {
