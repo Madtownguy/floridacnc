@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- lastmod is the date that page's content last changed. Update only the URL you edit. -->
   <url><loc>https://floridacnc.com/</loc><lastmod>2026-12-13</lastmod></url>
+  <url><loc>https://floridacnc.com/machines/</loc><lastmod>2026-12-13</lastmod></url>
   <url><loc>https://floridacnc.com/machines/fanuc-robodrill.html</loc><lastmod>2026-12-13</lastmod></url>
   <url><loc>https://floridacnc.com/machines/fanuc-robocut.html</loc><lastmod>2026-12-13</lastmod></url>
   <url><loc>https://floridacnc.com/machines/nakamura-tome.html</loc><lastmod>2026-12-13</lastmod></url>
