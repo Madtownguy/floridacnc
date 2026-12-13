@@ -1,0 +1,12 @@
+# Florida CNC
+> CNC machine sales for manufacturers across Florida: FANUC ROBODRILL, FANUC ROBOCUT, Nakamura-Tome, YASDA, OKK, KIWA and United Grinding. Contact Josh Butz, 321-471-9533. Not an official site of any manufacturer.
+
+## Machine lines
+- [All machine lines](https://floridacnc.com/machines/): machining centers, wire EDM, multitasking turning centers and grinders for Florida shops
+- [FANUC ROBODRILL](https://floridacnc.com/machines/fanuc-robodrill.html): compact vertical machining centers
+- [FANUC ROBOCUT](https://floridacnc.com/machines/fanuc-robocut.html): wire EDM with automatic threading
+- [Nakamura-Tome](https://floridacnc.com/machines/nakamura-tome.html): multitasking turning centers
+- [YASDA](https://floridacnc.com/machines/yasda.html): high-precision and 5-axis machining centers
+- [OKK](https://floridacnc.com/machines/okk.html): horizontal, vertical and 5-axis machining centers
+- [KIWA](https://floridacnc.com/machines/kiwa.html): compact horizontal machining centers and column-traverse vertical and horizontal machines
+- [United Grinding](https://floridacnc.com/machines/united-grinding.html): STUDER and WALTER grinders
