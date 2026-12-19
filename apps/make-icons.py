@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Draw Shop Floor and Dead Acre icons from the games' favicon art.
+"""Draw Dead Acre icons from the game's favicon art.
 
-The shapes match shopfloor/favicon.svg and the Dead Acre favicon embedded in
-zombies/index.html. Pastries uses one of the game's in-game logos
+Shop Floor uses the committed opaque artwork in apps/shopfloor/resources/icon.png.
+Dead Acre shapes match the favicon embedded in zombies/index.html.
+Pastries uses one of the game's in-game logos
 (apps/app-ids.json iconLogo) until Madison picks the real icon.
 iOS rounds the icon, so these are full-bleed squares with no transparency.
 
@@ -91,11 +92,20 @@ def splash(screen: tuple[int, int, int], shapes, viewbox: float) -> Image.Image:
     return image
 
 
+def shopfloor_icon() -> Image.Image:
+    """Use the committed Shop Floor artwork. iOS requires an opaque 1024 PNG."""
+    source = ROOT / "shopfloor" / "resources" / "icon.png"
+    icon = Image.open(source).convert("RGB")
+    if icon.size != (1024, 1024):
+        icon = icon.resize((1024, 1024), Image.Resampling.LANCZOS)
+    return icon
+
+
 def write_app(folder_name: str, shapes, viewbox: float, icon_bg, screen_bg) -> None:
     app = ROOT / folder_name
     resources = app / "resources"
     resources.mkdir(parents=True, exist_ok=True)
-    icon = paint(1024, icon_bg, shapes, viewbox, 0.72)
+    icon = shopfloor_icon() if folder_name == "shopfloor" else paint(1024, icon_bg, shapes, viewbox, 0.72)
     launch = splash(screen_bg, shapes, viewbox)
     icon.save(resources / "icon.png", "PNG", optimize=True)
     launch.save(resources / "splash.png", "PNG", optimize=True)
