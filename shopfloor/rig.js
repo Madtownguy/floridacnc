@@ -3,6 +3,16 @@
 
 export const LoopRepeat = 2201;
 export const LoopOnce = 2200;
+export const WORKER_HEAD_SCALE = 0.65;
+
+export function applyWorkerHeadScale(root, scale = WORKER_HEAD_SCALE) {
+  if (!root) return;
+  root.traverse((node) => {
+    if (node.name === "head" || (node.name === "Knight_Head" && !node.isSkinnedMesh)) {
+      node.scale.set(scale, scale, scale);
+    }
+  });
+}
 
 const KNIGHT_GEAR = [
   "Knight_Helmet",
@@ -262,6 +272,7 @@ export class AnimationMixer {
     this.actions = new Map();
     this._bindings = new Map();
     this._sample = [0, 0, 0, 0];
+    this.headScale = WORKER_HEAD_SCALE;
   }
 
   clipAction(clip) {
@@ -334,7 +345,10 @@ export class AnimationMixer {
         slot.w += w;
       }
     }
-    if (total <= 0) return;
+    if (total <= 0) {
+      applyWorkerHeadScale(this.root, this.headScale);
+      return;
+    }
     for (const slot of pose.values()) {
       if (slot.prop === "quaternion") {
         const len = Math.hypot(slot.v[0], slot.v[1], slot.v[2], slot.v[3]) || 1;
@@ -345,5 +359,7 @@ export class AnimationMixer {
         slot.node.scale.set(slot.v[0] / slot.w, slot.v[1] / slot.w, slot.v[2] / slot.w);
       }
     }
+    // KayKit clips keyframe head.scale, so re-apply the shrink after posing.
+    applyWorkerHeadScale(this.root, this.headScale);
   }
 }
