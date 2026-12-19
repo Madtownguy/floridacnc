@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#0f1118" />
+    <meta name="robots" content="noindex" />
+    <title>Dead Shift</title>
+    <link rel="icon" href="./favicon.png" type="image/png" />
+    <style>
+      :root{color:#f4f1ea;background:#0f1118;font-family:Avenir Next,Segoe UI,Trebuchet MS,sans-serif}
+      *{box-sizing:border-box}
+      html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
+      #app{position:fixed;inset:0}
+      #view{width:100%;height:100%;display:block}
+      [hidden]{display:none!important}
+      #bar{position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;display:flex;align-items:center;gap:6px;padding:6px 8px;border:3px solid #f0c014;border-radius:14px;background:#12151fe8;font-weight:800;pointer-events:none;z-index:3}
+      #bar .logo{font-style:italic;font-size:15px;letter-spacing:.02em;white-space:nowrap;padding-right:6px;border-right:2px solid #3a4150}
+      .chip{display:flex;align-items:center;gap:4px;padding:3px 7px;border-radius:9px;border:2px solid;font-size:12px;white-space:nowrap}
+      .chip.you{border-color:#3ddc84;color:#c9ffd9}.chip.rival{border-color:#b07cff;color:#e3d1ff}
+      .dots{display:flex;gap:2px}.dot{width:8px;height:8px;border-radius:2px;background:#39404c}
+      .dot.a{background:#2f8cff}.dot.b{background:#f5c518}.dot.c{background:#36d06a}
+      #hearts{margin-left:auto;color:#ff4d5e;font-size:14px;letter-spacing:1px;white-space:nowrap}
+      #timer{font-variant-numeric:tabular-nums;font-size:14px;padding-left:6px;border-left:2px solid #3a4150}
+      #banner{position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:8px 16px;border:3px solid #3ddc84;border-radius:14px;background:#10161ce8;font-weight:900;font-size:18px;z-index:3;pointer-events:none;text-align:center;min-width:210px}
+      #banner .meter{height:8px;margin-top:6px;border-radius:5px;background:#26313a;overflow:hidden}#banner .fill{height:100%;width:0;background:#3ddc84}
+      #mini{position:absolute;top:calc(64px + env(safe-area-inset-top));right:8px;width:112px;height:78px;border:2px solid #3a4150;border-radius:10px;background:#0c0e14cc;z-index:2;pointer-events:none}
+      #toast{position:absolute;left:16px;right:16px;top:38%;text-align:center;font-weight:900;font-size:18px;text-shadow:0 2px 6px #000;z-index:3;pointer-events:none;transition:opacity .4s}
+      #joy{position:absolute;width:116px;height:116px;margin:-58px 0 0 -58px;border-radius:50%;border:3px solid #ffffff55;background:#ffffff14;z-index:2;pointer-events:none}
+      #knob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:#f0c014;box-shadow:0 2px 8px #000a}
+      #ammo{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 12px;border-radius:999px;border:2px solid #b07cff;background:#12151fe0;font-weight:800;font-size:13px;z-index:2;pointer-events:none}
+      .screen{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:18px;background:radial-gradient(ellipse at top,#2a2140ee,#0b0d13f2)}
+      .card{width:min(100%,380px);border:3px solid #f0c014;border-radius:18px;padding:18px;background:#141824}
+      .card h1{margin:0;font-size:30px;font-style:italic;letter-spacing:.02em}.card h1 span{display:block;font-size:14px;font-style:normal;color:#f0c014;letter-spacing:.08em;text-transform:uppercase}
+      .card p{color:#b9c2cd;font-size:13px;line-height:1.45;margin:10px 0}
+      .tiers{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+      .tier{display:flex;justify-content:space-between;align-items:center;gap:8px;border:2px solid #2e3746;border-radius:11px;padding:9px 10px;background:#1c2230;color:inherit;font:inherit;text-align:left}
+      .tier strong{font-size:14px}.tier span{display:block;font-size:11px;color:#9aa6b4;font-weight:700}.tier em{font-style:normal;font-weight:900;color:#7ddea0;font-size:13px;text-align:right}
+      .tier[data-on="1"]{border-color:#f0c014}.tier:disabled{opacity:.45}
+      .btn{display:block;width:100%;margin-top:8px;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:900;font-size:15px;letter-spacing:.03em;text-transform:uppercase;background:#f0c014;color:#1c2430}
+      .btn.alt{background:#2a3242;color:#e8ecf1}
+      .big{font-size:40px!important;text-align:center}.reward{text-align:center;font-weight:900;font-size:18px;color:#7ddea0;margin:6px 0 2px}
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="view"></canvas>
+      <div id="bar" hidden>
+        <div class="logo">DEAD SHIFT</div>
+        <div class="chip you">YOU <span class="dots" id="you-dots"></span></div>
+        <div class="chip rival">RIVAL <span class="dots" id="rival-dots"></span></div>
+        <div id="hearts">♥♥♥</div>
+        <div id="timer">7:00</div>
+      </div>
+      <canvas id="mini" width="224" height="156" hidden></canvas>
+      <div id="banner" hidden><div id="banner-text">OPENING 5s</div><div class="meter"><div class="fill" id="banner-fill"></div></div></div>
+      <div id="toast" hidden></div>
+      <div id="ammo" hidden></div>
+      <div id="joy" hidden><div id="knob"></div></div>
+
+      <div class="screen" id="start">
+        <div class="card">
+          <h1><span>Race to safety</span>Dead Shift</h1>
+          <p>Zombies took the industrial park. Find your <b style="color:#2f8cff">circuit board</b>, <b style="color:#f5c518">power cell</b> and <b style="color:#36d06a">access chip</b>, then get to Shop A and hold the door panel for 5 seconds. A rival is racing you to Shop B. If the zombies take all three of your hearts, you lose.</p>
+          <div class="tiers" id="tiers"></div>
+          <button class="btn" id="go" type="button">Start shift</button>
+          <button class="btn alt" id="back" type="button">Back to the shop</button>
+        </div>
+      </div>
+      <div class="screen" id="end" hidden>
+        <div class="card">
+          <h1 class="big" id="end-title">YOU WIN</h1>
+          <p id="end-sub" style="text-align:center"></p>
+          <div class="reward" id="end-reward"></div>
+          <p id="end-unlock" style="text-align:center;color:#f0c014;font-weight:800"></p>
+          <button class="btn" id="again" type="button">Run it again</button>
+          <button class="btn alt" id="end-back" type="button">Back to the shop</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./deadshift.js"></script>
+  </body>
+</html>

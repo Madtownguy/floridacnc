@@ -1,0 +1,682 @@
+{
+  "map_id": "dead_shift_industrial_park_v3",
+  "fictional_game_level": true,
+  "world": {
+    "width": 408,
+    "depth": 284,
+    "unit": "game_world_unit",
+    "origin": "southwest",
+    "plane": "XZ",
+    "positive_z": "north",
+    "boundary": "solid game collider",
+    "area_ratio_to_v1": 2.012
+  },
+  "buildings": [
+    {
+      "id": "shop_a",
+      "label": "SHOP A",
+      "type": "finish_shop",
+      "rect": [
+        12,
+        230,
+        92,
+        42
+      ]
+    },
+    {
+      "id": "shop_b",
+      "label": "SHOP B",
+      "type": "finish_shop",
+      "rect": [
+        304,
+        230,
+        92,
+        42
+      ]
+    },
+    {
+      "id": "distribution_w",
+      "label": "DISTRIBUTION",
+      "type": "warehouse",
+      "rect": [
+        120,
+        230,
+        62,
+        42
+      ]
+    },
+    {
+      "id": "distribution_e",
+      "label": "SHIPPING",
+      "type": "warehouse",
+      "rect": [
+        226,
+        230,
+        62,
+        42
+      ]
+    },
+    {
+      "id": "receiving_w",
+      "label": "RECEIVING",
+      "type": "warehouse",
+      "rect": [
+        10,
+        158,
+        66,
+        52
+      ]
+    },
+    {
+      "id": "receiving_e",
+      "label": "PACKING",
+      "type": "warehouse",
+      "rect": [
+        332,
+        158,
+        66,
+        52
+      ]
+    },
+    {
+      "id": "machining_w",
+      "label": "MACHINING",
+      "type": "production",
+      "rect": [
+        94,
+        156,
+        80,
+        44
+      ]
+    },
+    {
+      "id": "machining_e",
+      "label": "ASSEMBLY",
+      "type": "production",
+      "rect": [
+        234,
+        156,
+        80,
+        44
+      ]
+    },
+    {
+      "id": "fabrication_w",
+      "label": "FABRICATION",
+      "type": "production",
+      "rect": [
+        10,
+        86,
+        78,
+        48
+      ]
+    },
+    {
+      "id": "fabrication_e",
+      "label": "FINISHING",
+      "type": "production",
+      "rect": [
+        320,
+        86,
+        78,
+        48
+      ]
+    },
+    {
+      "id": "utilities_w",
+      "label": "UTILITIES",
+      "type": "utility",
+      "rect": [
+        108,
+        86,
+        66,
+        54
+      ]
+    },
+    {
+      "id": "utilities_e",
+      "label": "MAINTENANCE",
+      "type": "utility",
+      "rect": [
+        234,
+        86,
+        66,
+        54
+      ]
+    },
+    {
+      "id": "office_w",
+      "label": "OFFICE",
+      "type": "utility",
+      "rect": [
+        12,
+        20,
+        68,
+        48
+      ]
+    },
+    {
+      "id": "office_e",
+      "label": "ADMIN",
+      "type": "utility",
+      "rect": [
+        328,
+        20,
+        68,
+        48
+      ]
+    },
+    {
+      "id": "storage_w",
+      "label": "STORAGE",
+      "type": "warehouse",
+      "rect": [
+        102,
+        18,
+        76,
+        52
+      ]
+    },
+    {
+      "id": "storage_e",
+      "label": "MATERIALS",
+      "type": "warehouse",
+      "rect": [
+        230,
+        18,
+        76,
+        52
+      ]
+    },
+    {
+      "id": "central_depot",
+      "label": "CENTRAL DEPOT",
+      "type": "warehouse",
+      "rect": [
+        188,
+        111,
+        32,
+        58
+      ]
+    },
+    {
+      "id": "central_service",
+      "label": "SERVICE",
+      "type": "utility",
+      "rect": [
+        188,
+        188,
+        32,
+        26
+      ]
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "container_0_w",
+      "type": "container",
+      "rect": [
+        84,
+        27,
+        10,
+        24
+      ]
+    },
+    {
+      "id": "container_0_e",
+      "type": "container",
+      "rect": [
+        314,
+        27,
+        10,
+        24
+      ]
+    },
+    {
+      "id": "container_2_w",
+      "type": "container",
+      "rect": [
+        84,
+        165,
+        7,
+        25
+      ]
+    },
+    {
+      "id": "container_2_e",
+      "type": "container",
+      "rect": [
+        317,
+        165,
+        7,
+        25
+      ]
+    },
+    {
+      "id": "pallet_block_3_w",
+      "type": "pallet_block",
+      "rect": [
+        98,
+        211,
+        13,
+        7
+      ]
+    },
+    {
+      "id": "pallet_block_3_e",
+      "type": "pallet_block",
+      "rect": [
+        297,
+        211,
+        13,
+        7
+      ]
+    },
+    {
+      "id": "container_4_w",
+      "type": "container",
+      "rect": [
+        8,
+        142,
+        27,
+        6
+      ]
+    },
+    {
+      "id": "container_4_e",
+      "type": "container",
+      "rect": [
+        373,
+        142,
+        27,
+        6
+      ]
+    },
+    {
+      "id": "pallet_block_5_w",
+      "type": "pallet_block",
+      "rect": [
+        134,
+        144,
+        18,
+        6
+      ]
+    },
+    {
+      "id": "pallet_block_5_e",
+      "type": "pallet_block",
+      "rect": [
+        256,
+        144,
+        18,
+        6
+      ]
+    },
+    {
+      "id": "container_6_w",
+      "type": "container",
+      "rect": [
+        17,
+        74,
+        26,
+        6
+      ]
+    },
+    {
+      "id": "container_6_e",
+      "type": "container",
+      "rect": [
+        365,
+        74,
+        26,
+        6
+      ]
+    },
+    {
+      "id": "pallet_block_7_w",
+      "type": "pallet_block",
+      "rect": [
+        183,
+        37,
+        9,
+        12
+      ]
+    },
+    {
+      "id": "pallet_block_7_e",
+      "type": "pallet_block",
+      "rect": [
+        216,
+        37,
+        9,
+        12
+      ]
+    },
+    {
+      "id": "pallet_block_8_w",
+      "type": "pallet_block",
+      "rect": [
+        182,
+        81,
+        11,
+        12
+      ]
+    },
+    {
+      "id": "pallet_block_8_e",
+      "type": "pallet_block",
+      "rect": [
+        215,
+        81,
+        11,
+        12
+      ]
+    },
+    {
+      "id": "container_9_w",
+      "type": "container",
+      "rect": [
+        184,
+        174,
+        14,
+        6
+      ]
+    },
+    {
+      "id": "container_9_e",
+      "type": "container",
+      "rect": [
+        210,
+        174,
+        14,
+        6
+      ]
+    },
+    {
+      "id": "pallet_block_10_w",
+      "type": "pallet_block",
+      "rect": [
+        27,
+        217,
+        19,
+        7
+      ]
+    },
+    {
+      "id": "pallet_block_10_e",
+      "type": "pallet_block",
+      "rect": [
+        362,
+        217,
+        19,
+        7
+      ]
+    },
+    {
+      "id": "container_11_w",
+      "type": "container",
+      "rect": [
+        7,
+        243,
+        5,
+        16
+      ]
+    },
+    {
+      "id": "container_11_e",
+      "type": "container",
+      "rect": [
+        396,
+        243,
+        5,
+        16
+      ]
+    },
+    {
+      "id": "pallet_block_12_w",
+      "type": "pallet_block",
+      "rect": [
+        137,
+        8,
+        14,
+        5
+      ]
+    },
+    {
+      "id": "pallet_block_12_e",
+      "type": "pallet_block",
+      "rect": [
+        257,
+        8,
+        14,
+        5
+      ]
+    },
+    {
+      "id": "pallet_block_13_w",
+      "type": "pallet_block",
+      "rect": [
+        86,
+        73,
+        12,
+        5
+      ]
+    },
+    {
+      "id": "pallet_block_13_e",
+      "type": "pallet_block",
+      "rect": [
+        310,
+        73,
+        12,
+        5
+      ]
+    },
+    {
+      "id": "container_14_w",
+      "type": "container",
+      "rect": [
+        181,
+        220,
+        16,
+        5
+      ]
+    },
+    {
+      "id": "container_14_e",
+      "type": "container",
+      "rect": [
+        211,
+        220,
+        16,
+        5
+      ]
+    }
+  ],
+  "road_zones": [
+    {
+      "label": "South apron",
+      "rect": [
+        0,
+        0,
+        408,
+        16
+      ]
+    },
+    {
+      "label": "South cross yard",
+      "rect": [
+        0,
+        70,
+        408,
+        15
+      ]
+    },
+    {
+      "label": "Main east-west avenue",
+      "rect": [
+        0,
+        140,
+        408,
+        16
+      ]
+    },
+    {
+      "label": "North loading apron",
+      "rect": [
+        0,
+        214,
+        408,
+        16
+      ]
+    },
+    {
+      "label": "West service lane",
+      "rect": [
+        80,
+        0,
+        22,
+        230
+      ]
+    },
+    {
+      "label": "East service lane",
+      "rect": [
+        306,
+        0,
+        22,
+        230
+      ]
+    },
+    {
+      "label": "Central south avenue",
+      "rect": [
+        178,
+        0,
+        52,
+        111
+      ]
+    },
+    {
+      "label": "Central north avenue",
+      "rect": [
+        182,
+        169,
+        44,
+        19
+      ]
+    }
+  ],
+  "start_points": {
+    "player": [
+      194,
+      24
+    ],
+    "rival": [
+      214,
+      24
+    ]
+  },
+  "goal_points": {
+    "player": {
+      "building_id": "shop_a",
+      "goal_point": [
+        58,
+        226
+      ]
+    },
+    "rival": {
+      "building_id": "shop_b",
+      "goal_point": [
+        350,
+        226
+      ]
+    }
+  },
+  "component_rules": {
+    "types": [
+      "circuit_board",
+      "power_cell",
+      "access_chip"
+    ],
+    "required_parts": 3,
+    "placement": "randomly sample from all eligible outdoor navmesh points; no fixed zones",
+    "grid_spacing_units": 4,
+    "clearance_units": 5,
+    "minimum_pairwise_distance_units": 75,
+    "minimum_start_or_goal_distance_units": 22,
+    "max_resample_attempts": 2000,
+    "fallback": "regenerate seeded placement; never start a match with blocked or missing items",
+    "rival": "mirror each sample across x=204 so geometry and travel distances are matched; separate pickup ownership",
+    "combine": "automatic at 3/3",
+    "finish": "reach own game goal with full module; complete 5-second game countdown",
+    "example_seed": 7,
+    "example_player_positions_only": [
+      {
+        "item": "circuit_board",
+        "position": [
+          160,
+          224
+        ]
+      },
+      {
+        "item": "power_cell",
+        "position": [
+          368,
+          12
+        ]
+      },
+      {
+        "item": "access_chip",
+        "position": [
+          92,
+          144
+        ]
+      }
+    ]
+  },
+  "pickup_rules": {
+    "types": [
+      "arcade_gun",
+      "health",
+      "speed"
+    ],
+    "placement": "sample remaining eligible walkable coordinates with separate seeded stream; do not overlap player starts, goals, or components",
+    "prototype_count": 24,
+    "distribution": "all types and positions randomized per round; no fixed zones"
+  },
+  "collision": {
+    "buildings": "solid rectangles",
+    "obstacles": "solid rectangles",
+    "roads": "nonblocking",
+    "decor": "nonblocking unless listed in obstacles"
+  },
+  "match": {
+    "max_duration_seconds": 480,
+    "recommended_player_speed_units_per_second": 3.2,
+    "target_match_seconds": [
+      240,
+      420
+    ],
+    "door_countdown_seconds": 5,
+    "health_hearts": 3,
+    "component_visibility": "glow when nearby; optional accessibility hint after prolonged search, not a fixed route",
+    "random_seed": "per match",
+    "zombie_pressure": "tune for fair fictional arcade play"
+  },
+  "validation": {
+    "walkability_grid_units": 2,
+    "connected_game_grid_cells": 11712,
+    "eligible_component_grid_points": 1001,
+    "tested_random_seeds": 100,
+    "example_shortest_grid_route_units": 846,
+    "note": "Static grid validation only; not an engine, gameplay, balance or pathfinding performance test."
+  },
+  "engine_notes": [
+    "Each rectangle uses lower-left x,z,width,depth; convert into center if needed.",
+    "Generate navmesh from boundary minus solid rectangles, with actor clearance.",
+    "Create a new seed every match; example locations are illustrative only. If using a different PRNG, maintain equivalent placement constraints rather than exact coordinates.",
+    "Use independent pickup ownership so one racer cannot remove the other racer\u2019s mirrored objective.",
+    "All geometry is original fictional game layout; no real geographic data."
+  ]
+}
