@@ -240,6 +240,13 @@ function labelTex(text, bg, fg, w = 512, h = 128) {
     g.fillText(text, w / 2, h / 2 + 2);
   });
 }
+const HAZE_RADIUS = 24; // about the size of a building
+const hazeTex = (rgb) => canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, `rgba(${rgb},0.38)`); gr.addColorStop(0.55, `rgba(${rgb},0.22)`); gr.addColorStop(0.85, `rgba(${rgb},0.08)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(${rgb},${0.03 + Math.random() * 0.05})`; g.beginPath(); g.arc(w / 2 + (Math.random() - 0.5) * w * 0.7, h / 2 + (Math.random() - 0.5) * h * 0.7, 10 + Math.random() * 30, 0, 7); g.fill(); }
+});
 const glowTex = (rgb) => canvasTex(128, 128, (g, w, h) => {
   const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
   gr.addColorStop(0, `rgba(${rgb},0.9)`); gr.addColorStop(0.35, `rgba(${rgb},0.35)`); gr.addColorStop(1, `rgba(${rgb},0)`);
@@ -251,7 +258,7 @@ class DeadShift {
   constructor() {
     this.canvas = document.getElementById("view");
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -634,8 +641,7 @@ class DeadShift {
     core.position.y = 1.2; g.add(core);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.1, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false , polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.3; ring.renderOrder = 3; g.add(ring);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, mine ? 26 : 10, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: mine ? 0.22 : 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    beam.position.y = (mine ? 26 : 10) / 2 + 0.5; g.add(beam);
+
     g.userData.core = core;
     return g;
   }
@@ -696,7 +702,22 @@ class DeadShift {
         const pos = who === "you" ? p : { x: W - p.x, z: p.z };
         const mesh = this.makeComponentMesh(c, who === "you");
         const [wx, wz] = toWorld(pos.x, pos.z); mesh.position.set(wx, 0, wz); this.scene.add(mesh);
-        this.comps.push({ ...c, owner: who, x: pos.x, z: pos.z, taken: false, mesh });
+        const comp = { ...c, owner: who, x: pos.x, z: pos.z, taken: false, mesh };
+        if (who === "you") {
+          // Haze centre is offset from the part so the circle shows the area, not the spot.
+          let hx = pos.x, hz = pos.z;
+          for (let tries = 0; tries < 20; tries++) {
+            const a = r() * Math.PI * 2, d = HAZE_RADIUS * (0.2 + r() * 0.5);
+            hx = Math.min(W - 8, Math.max(8, pos.x + Math.cos(a) * d)); hz = Math.min(H - 8, Math.max(8, pos.z + Math.sin(a) * d));
+            if (dist({ x: hx, z: hz }, pos) < HAZE_RADIUS * 0.75) break;
+          }
+          const rgb = [(c.color >> 16) & 255, (c.color >> 8) & 255, c.color & 255].join(",");
+          const haze = new THREE.Mesh(new THREE.PlaneGeometry(HAZE_RADIUS * 2, HAZE_RADIUS * 2), new THREE.MeshBasicMaterial({ map: hazeTex(rgb), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+          haze.rotation.x = -Math.PI / 2; haze.renderOrder = 2;
+          const [hwx, hwz] = toWorld(hx, hz); haze.position.set(hwx, 0.22, hwz); this.scene.add(haze);
+          Object.assign(comp, { haze, hx, hz });
+        }
+        this.comps.push(comp);
       }
     });
     // Random pickups anywhere walkable.
@@ -724,7 +745,7 @@ class DeadShift {
     this.toast("GO! Find your three parts.", 2.2);
   }
   clearMatch() {
-    for (const c of this.comps || []) this.scene.remove(c.mesh);
+    for (const c of this.comps || []) { this.scene.remove(c.mesh); c.haze && this.scene.remove(c.haze); }
     for (const p of this.pickups || []) this.scene.remove(p.mesh);
     for (const s of this.shots || []) this.scene.remove(s.line);
     for (const r of Object.values(this.racers || {})) { r.fig && this.scene.remove(r.fig.group); r.module && this.scene.remove(r.module); }
@@ -790,7 +811,7 @@ class DeadShift {
     r.boost = Math.max(0, r.boost - dt);
     // Components.
     for (const c of this.comps) if (!c.taken && c.owner === r.who && dist(c, r) < 2.2) {
-      c.taken = true; c.mesh.visible = false; r.have.add(c.id);
+      c.taken = true; c.mesh.visible = false; if (c.haze) c.haze.visible = false; r.have.add(c.id);
       if (r.who === "you") this.toast(`${c.name} ${r.have.size}/3${r.have.size === 3 ? " · Get to Shop A!" : ""}`, 1.8);
       else r.pause = TUNE.rivalPause * (0.6 + Math.random() * 0.8);
       r.path = []; r.goal = null;
@@ -1153,7 +1174,12 @@ class DeadShift {
     const c = document.getElementById("mini"), g = c.getContext("2d"), sx = 224 / W, sz = 156 / H;
     g.drawImage(this.miniBase, 0, 0);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.beginPath(); g.arc(x * sx, (H - z) * sz, r, 0, 7); g.fill(); };
-    for (const comp of this.comps) if (!comp.taken && comp.owner === "you") dot(comp.x, comp.z, "#" + comp.color.toString(16).padStart(6, "0"), 4.5);
+    for (const comp of this.comps) if (!comp.taken && comp.owner === "you" && comp.haze) {
+      const cx = comp.hx * sx, cz = (H - comp.hz) * sz, rr = HAZE_RADIUS * sx;
+      const col = "#" + comp.color.toString(16).padStart(6, "0");
+      const gr = g.createRadialGradient(cx, cz, 0, cx, cz, rr); gr.addColorStop(0, col + "aa"); gr.addColorStop(1, col + "00");
+      g.fillStyle = gr; g.beginPath(); g.arc(cx, cz, rr, 0, 7); g.fill();
+    }
     const you = this.racers.you;
     if (you.have.size === 3) dot(SHOPS.you.x, SHOPS.you.z, Math.floor(this.clock.elapsedTime * 4) % 2 ? "#3ddc84" : "#ffffff", 5);
     dot(this.racers.rival.x, this.racers.rival.z, "#b07cff", 4);
@@ -1177,8 +1203,8 @@ class DeadShift {
       this.input.x = dx / R; this.input.y = dy / R; knob.style.transform = `translate(${dx}px,${dy}px)`;
     };
     const up = (id) => { if (this.input.pointer !== id) return; this.input.pointer = null; this.input.x = this.input.y = 0; joy.hidden = true; };
-    this.canvas.addEventListener("pointerdown", (e) => { this.canvas.setPointerCapture?.(e.pointerId); down(e.clientX, e.clientY, e.pointerId); });
-    this.canvas.addEventListener("pointermove", (e) => move(e.clientX, e.clientY, e.pointerId));
+    this.canvas.addEventListener("pointerdown", (e) => { this.canvas.setPointerCapture?.(e.pointerId); down(...this.toApp(e.clientX, e.clientY), e.pointerId); });
+    this.canvas.addEventListener("pointermove", (e) => move(...this.toApp(e.clientX, e.clientY), e.pointerId));
     for (const ev of ["pointerup", "pointercancel"]) this.canvas.addEventListener(ev, (e) => up(e.pointerId));
     const fire = document.getElementById("fire");
     const fireOn = (e) => { e.preventDefault(); e.stopPropagation(); this.input.fire = true; fire.dataset.on = "1"; };
@@ -1207,11 +1233,33 @@ class DeadShift {
     if (!this.ready) { go.disabled = true; go.textContent = "Loading…"; }
     go.addEventListener("click", () => { if (!this.ready) return; document.getElementById("start").hidden = true; this.newMatch(); });
     document.getElementById("back").addEventListener("click", back);
+    document.getElementById("flip").addEventListener("click", () => {
+      try { localStorage.setItem("dead-shift-flip", localStorage.getItem("dead-shift-flip") === "1" ? "0" : "1"); } catch {}
+      this.resize();
+    });
     document.getElementById("end-back").addEventListener("click", back);
     document.getElementById("again").addEventListener("click", () => { document.getElementById("end").hidden = true; document.getElementById("start").hidden = false; this.clearMatch(); this.state = "menu"; this.save = loadSave(); paintTiers(); });
   }
+  // Dead Shift plays in landscape. When the screen is portrait (the iPhone app is locked to
+  // portrait), the whole game is drawn turned 90° so you hold the phone sideways.
+  layout() {
+    const app = document.getElementById("app"), sw = window.innerWidth || 1, sh = window.innerHeight || 1;
+    let flip = false; try { flip = localStorage.getItem("dead-shift-flip") === "1"; } catch {}
+    this.rot = sh > sw ? (flip ? -90 : 90) : 0;
+    document.body.classList.toggle("rot", !!this.rot);
+    if (this.rot) {
+      Object.assign(app.style, { width: sh + "px", height: sw + "px", transformOrigin: "top left", transform: this.rot === 90 ? "rotate(90deg) translateY(-100%)" : "rotate(-90deg) translateX(-100%)" });
+    } else Object.assign(app.style, { width: "", height: "", transform: "", transformOrigin: "" });
+  }
+  // Screen point -> game (layout) point.
+  toApp(x, y) {
+    const sw = window.innerWidth, sh = window.innerHeight;
+    return this.rot === 90 ? [y, sw - x] : this.rot === -90 ? [sh - y, x] : [x, y];
+  }
   resize() {
-    const w = window.innerWidth || 1, h = window.innerHeight || 1;
+    this.layout();
+    const app = document.getElementById("app");
+    const w = (this.rot ? parseFloat(app.style.width) : window.innerWidth) || 1, h = (this.rot ? parseFloat(app.style.height) : window.innerHeight) || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.fov = w / h < 1 ? 58 : 48;

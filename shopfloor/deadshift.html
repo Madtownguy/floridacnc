@@ -13,6 +13,7 @@
       *{box-sizing:border-box}
       html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
       #app{position:fixed;inset:0}
+      body.rot #app{inset:auto;left:0;top:0}
       #view{width:100%;height:100%;display:block}
       [hidden]{display:none!important}
       #bar{position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;display:flex;align-items:center;gap:6px;padding:6px 8px;border:3px solid #f0c014;border-radius:14px;background:#12151fe8;font-weight:800;pointer-events:none;z-index:3}
@@ -44,6 +45,22 @@
           #fire{position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(64px + env(safe-area-inset-bottom));width:96px;height:96px;border-radius:50%;border:4px solid #f0c014;background:radial-gradient(circle at 40% 35%,#ff6a3d,#c2341c);color:#fff;font:inherit;font-weight:900;font-size:16px;letter-spacing:.06em;z-index:4;box-shadow:0 6px 18px #000a;touch-action:none}
       #fire[data-on="1"]{transform:scale(.92);background:radial-gradient(circle at 40% 35%,#ff9a5c,#e2482a)}
       #ammo{bottom:calc(26px + env(safe-area-inset-bottom))!important}
+          .rot-hint{display:none;text-align:center;color:#f0c014!important;font-weight:800}
+      body.rot .rot-hint{display:block}
+      #flip{display:none}body.rot #flip{display:block}@media (min-aspect-ratio: 1/1){.btnrow{grid-template-columns:2fr 1fr!important}}
+      /* landscape: start/end cards scroll if short, tiers in two columns */
+      .screen{overflow:auto}
+      @media (min-aspect-ratio: 1/1){ .card{width:min(100%,640px)} .tiers{display:grid;grid-template-columns:1fr 1fr} }
+      body.rot .card{width:min(100%,640px)} body.rot .tiers{display:grid;grid-template-columns:1fr 1fr}
+      /* sideways on a notched phone: keep the HUD clear of the notch */
+      body.rot #bar{left:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-bottom));top:8px}
+      body.rot #mini{top:62px;right:calc(8px + env(safe-area-inset-bottom))}
+      body.rot #fire{right:calc(20px + env(safe-area-inset-bottom));bottom:24px}
+      body.rot #ammo{bottom:12px!important}
+      /* compact menus when sideways / landscape */
+      @media (min-aspect-ratio: 1/1){ .card{padding:12px 14px} .card h1{font-size:24px} .card p{font-size:12px;margin:6px 0} .tier{padding:6px 9px} .tiers{gap:5px;margin:8px 0} .btn{padding:10px;margin-top:6px} .btnrow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px} .btnrow .btn{margin-top:0} }
+      body.rot .card{padding:12px 14px} body.rot .card h1{font-size:24px} body.rot .card p{font-size:12px;margin:6px 0} body.rot .tier{padding:6px 9px} body.rot .tiers{gap:5px;margin:8px 0} body.rot .btn{padding:10px;margin-top:6px} body.rot .btnrow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px} body.rot .btnrow .btn{margin-top:0}
+      body.rot .rot-hint{margin:4px 0 0!important}
     </style>
   </head>
   <body>
@@ -66,10 +83,14 @@
       <div class="screen" id="start">
         <div class="card">
           <h1><span>Race to safety</span>Dead Shift</h1>
-          <p>Zombies took the industrial park. Find your <b style="color:#36d06a">circuit board</b>, <b style="color:#f5c518">power cell</b> and <b style="color:#2f8cff">access chip</b>, then get to Shop A and hold the door panel for 5 seconds. Drag to move, hold FIRE (or space) to shoot where you face. You start with a pistol, so grab a real gun fast. A rival is racing you to Shop B. Stay alive: if the zombies take all three of your hearts, you lose, and if they get the rival first, you win.</p>
+          <p>Zombies took the industrial park. Find your <b style="color:#36d06a">circuit board</b>, <b style="color:#f5c518">power cell</b> and <b style="color:#2f8cff">access chip</b>, (each glows somewhere inside a colored haze), then get to Shop A and hold the door panel for 5 seconds. Drag to move, hold FIRE (or space) to shoot where you face. You start with a pistol, so grab a real gun fast. A rival is racing you to Shop B. Stay alive: if the zombies take all three of your hearts, you lose, and if they get the rival first, you win.</p>
           <div class="tiers" id="tiers"></div>
+          <div class="btnrow">
           <button class="btn" id="go" type="button">Start shift</button>
           <button class="btn alt" id="back" type="button">Back to the shop</button>
+          <button class="btn alt" id="flip" type="button">⟲ Flip view</button>
+          </div>
+          <p class="rot-hint">Turn your phone sideways to play.</p>
         </div>
       </div>
       <div class="screen" id="end" hidden>
