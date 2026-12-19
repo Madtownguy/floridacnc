@@ -42,7 +42,7 @@ export const STORAGE_KEY = "pastries-and-more-v1";
  * with that same version. The card lists that entry's lines once,
  * the first time the game opens after the version changes.
  */
-export const GAME_VERSION = "8";
+export const GAME_VERSION = "9";
 
 /**
  * Search marker for the kitchen update. It stays in this file so a
@@ -51,6 +51,12 @@ export const GAME_VERSION = "8";
 export const KITCHEN_MARKER = "pastries-kitchen-counter-v8";
 
 export const UPDATES = [
+  {
+    version: "9",
+    lines: [
+      "The bakery fits on your phone now. You can see every treat and topping!",
+    ],
+  },
   {
     version: "8",
     lines: [

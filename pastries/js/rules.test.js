@@ -709,13 +709,13 @@ test("matcha, pancakes, ribbons, and the bakery sticker stay with her save", () 
 });
 
 test("what's new shows once per version and keeps the bakery", () => {
-  assert.equal(GAME_VERSION, "8");
+  assert.equal(GAME_VERSION, "9");
   assert.equal(UPDATES[0].version, GAME_VERSION);
   assert.deepEqual(UPDATES[0].lines, [
-    "New Kitchen! Make treats and drinks, put them on your counter, then sell them.",
+    "The bakery fits on your phone now. You can see every treat and topping!",
   ]);
-  assert.equal(UPDATES[1].version, "7");
-  assert.equal(UPDATES[2].version, "6");
+  assert.equal(UPDATES[1].version, "8");
+  assert.equal(UPDATES[2].version, "7");
   assert.equal(newGame().seenVersion, "");
   assert.equal(newGame().guideOn, true);
   assert.equal(newGame().howToSeen, false);
