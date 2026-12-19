@@ -378,6 +378,14 @@ class DeadShift {
     this.lights = [];
     for (let k = 0; k < 5; k++) { const L = new THREE.PointLight(0xffb36b, 30, 26, 1.6); s.add(L); this.lights.push(L); }
 
+    // Player light: keeps the area around you clearly lit at night.
+    this.playerLight = new THREE.PointLight(0xfff0d6, 55, 18, 1.5);
+    this.playerLight.position.set(0, 5, 0);
+    s.add(this.playerLight);
+    this.playerGlow = new THREE.Mesh(new THREE.PlaneGeometry(13, 13), new THREE.MeshBasicMaterial({ map: glowTex("255,236,200"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.35 }));
+    this.playerGlow.rotation.x = -Math.PI / 2; this.playerGlow.visible = false;
+    s.add(this.playerGlow);
+
     this.buildProps();
     buildGrid();
     this.buildSkyline();
@@ -974,6 +982,11 @@ class DeadShift {
     this.camera.position.lerp(target, Math.min(1, dt * (this.state === "menu" ? 0.6 : 5)));
     if (this.shake > 0) { this.shake -= dt; this.camera.position.x += (Math.random() - 0.5) * this.shake; this.camera.position.y += (Math.random() - 0.5) * this.shake; }
     this.camera.lookAt(fx, 0.8, fz - (this.state === "menu" ? 0 : 3));
+    if (you) {
+      const [px, pz] = toWorld(you.x, you.z);
+      this.playerLight.position.set(px, 5, pz + 1.5);
+      this.playerGlow.position.set(px, 0.16, pz); this.playerGlow.visible = true;
+    } else { this.playerLight.position.set(fx, 5, fz); this.playerGlow.visible = false; }
     // Fade buildings that sit between the camera and the player.
     if (you && this.buildingsFx) {
       const cam = this.camera.position, [hx, hz] = toWorld(you.x, you.z);
