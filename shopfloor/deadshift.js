@@ -12,8 +12,17 @@ let MATCH_SECONDS = 480;
 let DOOR_SECONDS = 5;
 let PLAYER_SPEED = 3.2;
 const BOOST = 1.45, BOOST_SECONDS = 8;
-const AGGRO = 8, GIVE_UP = 14, HIT_RADIUS = 0.9, INVULN = 2.4;
-const PISTOL_RANGE = 7, PISTOL_RATE = 1.1; // everyone starts with a pistol, unlimited ammo
+// Survival tuning: zombies are the main threat; many matches end with someone dead.
+const TUNE = {
+  aggro: 14, giveUp: 24, hitRadius: 0.95, invuln: 1.0,
+  biteStun: 0.6, crowdStun: 0.3,          // how long zombies back off after a bite
+  pistolRange: 4.5, pistolRate: 2.6,      // the pistol is a last resort; guns are the real defence
+  guardShare: 0.55, guardRadius: 22,      // share of zombies that spawn around the parts
+  rivalDodge: 0.5,
+  chaseMul: 1.2,                          // zombie chase speed multiplier (still capped under player speed)
+};
+const AGGRO = TUNE.aggro, GIVE_UP = TUNE.giveUp, HIT_RADIUS = TUNE.hitRadius, INVULN = TUNE.invuln;
+// Everyone starts with a pistol (unlimited ammo); range/rate live in TUNE.
 // Gun pickups (cast kit v6). Ammo runs out, then you're back on the pistol.
 const WEAPONS = {
   shotgun: { name: "Shotgun", ammo: 8, rate: 0.9, range: 6.5, pellets: 3, color: 0xffb35c, model: "guns/shotgun" },
@@ -690,10 +699,17 @@ class DeadShift {
     // Zombies.
     this.zombies = [];
     for (let k = 0; k < t.zombies; k++) {
-      const p = randomWalkable(r, [STARTS.you, STARTS.rival], 34, 1);
+      let p = randomWalkable(r, [STARTS.you, STARTS.rival], 34, 1);
+      if (r() < TUNE.guardShare && this.comps.length) {
+        const c = this.comps[Math.floor(r() * this.comps.length)];
+        for (let tries = 0; tries < 30; tries++) {
+          const a = r() * Math.PI * 2, d = 5 + r() * TUNE.guardRadius, q = { x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d };
+          if (!blocked(q.x, q.z, 1) && dist(q, STARTS.you) > 34 && dist(q, STARTS.rival) > 34) { p = q; break; }
+        }
+      }
       const roll = r(), type = roll < ZTYPES.a.share ? "a" : roll < ZTYPES.a.share + ZTYPES.b.share ? "b" : "c";
       const zt = ZTYPES[type];
-      this.zombies.push({ type, hp: zt.hp, x: p.x, z: p.z, hx: p.x, hz: p.z, dir: r() * Math.PI * 2, wanderT: r() * 3, target: null, stun: 0, dead: 0, fall: 0, phase: r() * 6, speed: Math.min(ZOMBIE_MAX_SPEED, t.chase * zt.speed * (0.92 + r() * 0.16)) });
+      this.zombies.push({ type, hp: zt.hp, x: p.x, z: p.z, hx: p.x, hz: p.z, dir: r() * Math.PI * 2, wanderT: r() * 3, target: null, stun: 0, dead: 0, fall: 0, phase: r() * 6, speed: Math.min(ZOMBIE_MAX_SPEED, t.chase * TUNE.chaseMul * zt.speed * (0.92 + r() * 0.16)) });
     }
     this.shots = [];
     this.hudShow(true);
@@ -784,7 +800,7 @@ class DeadShift {
     r.fireT = Math.max(0, r.fireT - dt);
     const wpn = r.ammo > 0 ? WEAPONS[r.weapon] : null;
     if ((wpn || r.pistol) && r.fireT <= 0) {
-      const range = wpn ? wpn.range : PISTOL_RANGE;
+      const range = wpn ? wpn.range : TUNE.pistolRange;
       const inRange = this.zombies.filter((z) => !z.dead && dist(z, r) < range).sort((a, b) => dist(a, r) - dist(b, r));
       if (inRange.length) {
         const first = inRange[0];
@@ -796,7 +812,7 @@ class DeadShift {
         }
         for (const z of targets) this.shoot(z, r, wpn ? wpn.color : 0xffd27a);
         if (wpn) { r.ammo -= 1; if (r.ammo <= 0) { r.weapon = null; this.holdGun(r); if (r.who === "you") this.toast("Out of ammo · pistol", 1.2); } }
-        r.fireT = wpn ? wpn.rate : PISTOL_RATE;
+        r.fireT = wpn ? wpn.rate : TUNE.pistolRate;
         r.aimAt = first; r.aimT = 0.4;
       }
     }
@@ -811,11 +827,11 @@ class DeadShift {
 
   hurt(r, z) {
     if (r.inv > 0 || this.state !== "play") return;
-    r.hp -= 1; r.inv = INVULN; r.door = 0;
+    r.hp -= 1; r.inv = TUNE.invuln; r.door = 0;
     const d = Math.max(0.01, dist(z, r));
     r.x += ((r.x - z.x) / d) * 1.6; r.z += ((r.z - z.z) / d) * 1.6; resolve(r, 0.45);
-    z.attackT = 0.6; z.stun = 2.4; z.target = null; z.x -= ((r.x - z.x) / d) * 1.5; z.z -= ((r.z - z.z) / d) * 1.5;
-    for (const o of this.zombies) if (o !== z && !o.dead && dist(o, r) < 2.5) o.stun = Math.max(o.stun, 0.8);
+    z.attackT = 0.6; z.stun = TUNE.biteStun; z.target = null; z.x -= ((r.x - z.x) / d) * 1.5; z.z -= ((r.z - z.z) / d) * 1.5;
+    for (const o of this.zombies) if (o !== z && !o.dead && dist(o, r) < 2.5) o.stun = Math.max(o.stun, TUNE.crowdStun);
     if (r.who === "you") { this.toast(r.hp > 0 ? `Bitten! ${"♥".repeat(r.hp)}` : "", 1); this.shake = 0.35; }
     if (r.hp <= 0) this.finish(r.who === "you" ? "lose" : "win", r.who === "you" ? "The zombies got you." : "The zombies got the rival.");
   }
@@ -845,13 +861,13 @@ class DeadShift {
       }
       if (z.stun > 0) { z.stun -= dt; continue; }
       // Pick up / drop a target.
-      if (z.target && (dist(z, z.target) > GIVE_UP || z.target.hp <= 0)) z.target = null;
-      if (!z.target) { for (const t of racers) if (dist(z, t) < AGGRO) { z.target = t; break; } }
+      if (z.target && (dist(z, z.target) > TUNE.giveUp || z.target.hp <= 0)) z.target = null;
+      if (!z.target) { for (const t of racers) if (dist(z, t) < TUNE.aggro) { z.target = t; break; } }
       let mx = 0, mz = 0, spd;
       if (z.target) {
         const d = Math.max(0.01, dist(z, z.target));
         mx = (z.target.x - z.x) / d; mz = (z.target.z - z.z) / d; spd = z.speed;
-        if (d < HIT_RADIUS) this.hurt(z.target, z);
+        if (d < TUNE.hitRadius) this.hurt(z.target, z);
       } else {
         z.wanderT -= dt;
         if (z.wanderT <= 0) { z.wanderT = 2 + r() * 4; z.dir = dist(z, { x: z.hx, z: z.hz }) > 10 ? Math.atan2(z.hz - z.z, z.hx - z.x) : r() * Math.PI * 2; z.idle = r() < 0.35; }
@@ -896,7 +912,7 @@ class DeadShift {
     let mx = 0, mz = 0;
     if (wp) { const d = Math.max(0.01, dist(wp, r)); mx = (wp.x - r.x) / d; mz = (wp.z - r.z) / d; }
     // Dodge chasing zombies.
-    const DR = this.ai?.dodgeR ?? 6, DW = this.ai?.dodgeW ?? 1.6;
+    const DR = this.ai?.dodgeR ?? 6, DW = this.ai?.dodgeW ?? 1.6 * TUNE.rivalDodge;
     const fx = mx, fz = mz; // path direction
     let sx = 0, sz = 0;
     for (const z of this.zombies) {
@@ -1181,6 +1197,7 @@ try {
   const map = await (await fetch("./deadshift-map.json")).json();
   applyMap(map);
   window.__deadShift = new DeadShift();
+  window.__deadShiftTune = TUNE;
 } catch (err) {
   console.error(err);
   document.body.insertAdjacentHTML("beforeend", '<p style="position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800">This device could not start Dead Shift.</p>');
