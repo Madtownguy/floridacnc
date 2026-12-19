@@ -3,7 +3,7 @@
 
 export const LoopRepeat = 2201;
 export const LoopOnce = 2200;
-export const WORKER_HEAD_SCALE = 0.65;
+export const WORKER_HEAD_SCALE = 0.7;
 
 export function applyWorkerHeadScale(root, scale = WORKER_HEAD_SCALE) {
   if (!root) return;
