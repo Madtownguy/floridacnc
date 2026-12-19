@@ -963,12 +963,14 @@ function placeHand() {
   const key = `${arrow.dataset.target}:${ui.tutorial ? ui.tutorial.index : "next"}`;
   if (key !== handKey) {
     handKey = key;
-    const scroller = target.closest(".dock-main, .screen");
-    if (scroller && scroller.classList.contains("dock-main")) {
+    const scroller = target.closest(".screen");
+    if (scroller) {
       const item = target.getBoundingClientRect();
       const frame = scroller.getBoundingClientRect();
+      const serve = scroller.querySelector(".serve-row");
+      const visibleBottom = serve ? Math.min(frame.bottom, serve.getBoundingClientRect().top) - 8 : frame.bottom - 4;
       if (item.top < frame.top + 4) scroller.scrollTop -= frame.top - item.top + 8;
-      else if (item.bottom > frame.bottom - 4) scroller.scrollTop += item.bottom - frame.bottom + 8;
+      else if (item.bottom > visibleBottom) scroller.scrollTop += item.bottom - visibleBottom + 8;
     }
   }
   const box = target.getBoundingClientRect();
