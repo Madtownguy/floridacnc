@@ -13,7 +13,17 @@ let DOOR_SECONDS = 5;
 let PLAYER_SPEED = 3.2;
 const BOOST = 1.45, BOOST_SECONDS = 8;
 const AGGRO = 8, GIVE_UP = 14, HIT_RADIUS = 0.9, INVULN = 2.4;
-const GUN_SHOTS = 10, GUN_RANGE = 8, GUN_RATE = 0.4;
+const GUN_SHOTS = 10, GUN_RANGE = 9, GUN_RATE = 0.35;       // blaster pickup (rapid fire)
+const PISTOL_RANGE = 7, PISTOL_RATE = 1.1;                    // everyone starts with a pistol, unlimited ammo
+// Zombie types from cast kit v4. C (almost no clothes) is the fastest; B's hard hat takes two hits.
+const ZTYPES = {
+  a: { model: "zombie-a", speed: 1.0, hp: 1, share: 0.5 },
+  b: { model: "zombie-b", speed: 0.9, hp: 2, share: 0.3 },
+  c: { model: "zombie-c", speed: 1.3, hp: 1, share: 0.2 },
+};
+const ZOMBIE_MAX_SPEED = 3.05; // always a little slower than the player (3.2)
+const POOL_PER_TYPE = 12, DRAW_RADIUS = 44;
+const HIDE_GEAR = new Set(["Knight_Helmet", "Knight_Cape", "1H_Sword", "1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield"]);
 const ZOMBIE_RESPAWN = 25;
 let PICKUP_COUNT = 24; const PICKUP_RESPAWN = 30;
 
@@ -312,14 +322,17 @@ class DeadShift {
     for (const [name, x0, z0, x1, z1, hgt, col] of BUILDINGS) {
       const w = x1 - x0, d = z1 - z0, [wx, wz] = toWorld((x0 + x1) / 2, (z0 + z1) / 2);
       const isShop = name.startsWith("SHOP");
-      const mat = new THREE.MeshLambertMaterial({ map: wt, color: col });
-      const roofMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(col).multiplyScalar(0.55) });
+      const mat = new THREE.MeshLambertMaterial({ map: wt, color: col, transparent: true });
+      const roofMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(col).multiplyScalar(0.55), transparent: true });
+      const bld = { x0, z0, x1, z1, h: hgt, mats: [mat, roofMat], extras: [], fade: 1 };
+      (this.buildingsFx ||= []).push(bld);
+      const track = (m) => { bld.extras.push(m); return m; };
       const box = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, d), [mat, mat, roofMat, roofMat, mat, mat]);
       box.position.set(wx, hgt / 2, wz); box.castShadow = true; box.receiveShadow = true; s.add(box);
       // Roof clutter: AC units and vents.
       for (let k = 0; k < 3; k++) {
         const u = new THREE.Mesh(new THREE.BoxGeometry(3 + r() * 3, 1.4, 2.4), new THREE.MeshLambertMaterial({ color: 0x5b6069 }));
-        u.position.set(wx + (r() - 0.5) * (w - 8), hgt + 0.7, wz + (r() - 0.5) * (d - 6)); u.castShadow = true; s.add(u);
+        u.position.set(wx + (r() - 0.5) * (w - 8), hgt + 0.7, wz + (r() - 0.5) * (d - 6)); u.castShadow = true; s.add(track(u));
       }
       // Windows on the long faces (south = +z world, north = -z world).
       for (const face of [1, -1]) {
@@ -329,12 +342,12 @@ class DeadShift {
           const [px] = toWorld(x, 0);
           m.position.set(px, hgt * 0.62, wz + face * (d / 2 + 0.05));
           if (face < 0) m.rotation.y = Math.PI;
-          s.add(m);
+          s.add(track(m));
         }
       }
       // Sign on the south face.
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(16, w * 0.4), Math.min(16, w * 0.4) / 4), new THREE.MeshBasicMaterial({ map: labelTex(name, isShop ? "#18324a" : "#1c222c", "#f4f1ea"), fog: true }));
-      sign.position.set(wx, hgt * 0.84, wz + d / 2 + 0.08); s.add(sign);
+      sign.position.set(wx, hgt * 0.84, wz + d / 2 + 0.08); s.add(track(sign));
       // Roll-up door + wall lamp at the south face.
       const door = new THREE.Mesh(new THREE.PlaneGeometry(7, 5.5), new THREE.MeshLambertMaterial({ color: isShop ? 0x2a2f38 : 0x50565f }));
       const doorX = isShop ? toWorld(name === "SHOP A" ? SHOPS.you.x : SHOPS.rival.x, 0)[0] : wx + (r() - 0.5) * (w - 14);
@@ -468,9 +481,23 @@ class DeadShift {
   async loadCharacters() {
     const loader = new GLTFLoader();
     const load = (url) => new Promise((res) => loader.load(url, res, undefined, () => res(null)));
-    const [worker, boss] = await Promise.all([load("./models/worker.glb"), load("./models/boss.glb")]);
-    this.models = { you: worker || boss, rival: boss || worker };
+    const names = ["prepper", "worker", "boss", "zombie-a", "zombie-b", "zombie-c"];
+    const got = await Promise.all(names.map((n) => load(`./models/${n}.glb`)));
+    const G = Object.fromEntries(names.map((n, k) => [n, got[k]]));
+    // One shared scale so every character keeps the kit's proportions (zombies have bigger heads).
+    const ref = G.worker || G.prepper || G.boss;
+    if (ref) { const box = new THREE.Box3().setFromObject(ref.scene); this.charScale = 1.75 / Math.max(0.01, box.max.y - box.min.y); }
+    this.models = { you: G.prepper || G.worker || G.boss, rival: G.worker || G.boss || G.prepper };
     for (const who of ["you", "rival"]) if (this.racers?.[who] && !this.racers[who].fig) this.attachFigure(this.racers[who]);
+    // Zombie figure pool: only the zombies near the camera get a figure.
+    this.zPool = {};
+    for (const [t, def] of Object.entries(ZTYPES)) {
+      const gl = G[def.model];
+      if (!gl) continue;
+      this.zPool[t] = [];
+      for (let k = 0; k < POOL_PER_TYPE; k++) { const f = this.makeFigure(gl); f.group.visible = false; f.owner = null; this.scene.add(f.group); this.zPool[t].push(f); }
+    }
+    this.useZombieModels = Object.keys(this.zPool).length === 3;
   }
   makeFigure(gltf, tint) {
     const g = new THREE.Group();
@@ -481,25 +508,30 @@ class DeadShift {
     }
     const root = SkeletonUtils.clone(gltf.scene);
     root.traverse((n) => {
+      if (HIDE_GEAR.has(n.name)) { n.visible = false; return; }
       if (!n.isMesh) return;
       n.castShadow = true; n.frustumCulled = false;
       const src = Array.isArray(n.material) ? n.material : [n.material];
       const next = src.map((m) => { const mm = new THREE.MeshLambertMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null }); if (tint) mm.color.lerp(new THREE.Color(tint), 0.25); return mm; });
       n.material = Array.isArray(n.material) ? next : next[0];
     });
-    const box = new THREE.Box3().setFromObject(root), hgt = box.max.y - box.min.y || 1;
-    root.scale.setScalar(1.75 / hgt);
-    root.position.y = -box.min.y * (1.75 / hgt);
+    const box = new THREE.Box3().setFromObject(root);
+    const sc = this.charScale || 1.75 / Math.max(0.01, box.max.y - box.min.y);
+    root.scale.setScalar(sc);
+    root.position.y = -box.min.y * sc;
     g.add(root);
     const mixer = new THREE.AnimationMixer(root), clips = {};
     for (const c of gltf.animations) clips[c.name] = c;
-    const fig = { group: g, mixer, clips, cur: null };
+    const fig = { group: g, root, mixer, clips, cur: null, hand: root.getObjectByName("handslotr") || root.getObjectByName("handr") };
     this.play(fig, "Idle");
     return fig;
   }
-  play(fig, name) {
-    if (!fig.mixer || fig.cur === name || !fig.clips[name]) return;
+  play(fig, name, once = false) {
+    if (!fig.mixer || (fig.cur === name && !once) || !fig.clips[name]) return;
+    if (!once && fig.oneshot > 0) return;
     const next = fig.mixer.clipAction(fig.clips[name]);
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); next.clampWhenFinished = once;
+    if (once) fig.oneshot = Math.min(0.9, fig.clips[name].duration);
     next.reset().play();
     if (fig.action) fig.action.crossFadeTo(next, 0.15, false);
     fig.action = next; fig.cur = name;
@@ -511,6 +543,15 @@ class DeadShift {
     // Colour marker under each racer.
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), new THREE.MeshBasicMaterial({ color: r.who === "you" ? 0x3ddc84 : RIVAL_TINT, transparent: true, opacity: 0.8, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.2; r.fig.group.add(ring);
+    if (r.fig.hand) {
+      const gun = new THREE.Group(), dark = new THREE.MeshLambertMaterial({ color: 0x23262c }), trim = new THREE.MeshLambertMaterial({ color: r.who === "you" ? 0x3ddc84 : RIVAL_TINT });
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.34), dark); slide.position.set(0, 0.05, 0.1);
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.17, 0.09), dark); grip.position.set(0, -0.05, 0); grip.rotation.x = 0.25;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.03, 0.2), trim); stripe.position.set(0, 0.1, 0.12);
+      gun.add(slide, grip, stripe);
+      const inv = 1 / (this.charScale || 1); gun.scale.setScalar(inv * 1.1);
+      r.fig.hand.add(gun); r.fig.gun = gun;
+    }
   }
 
   // ---------------------------------------------------------------- items
@@ -556,7 +597,7 @@ class DeadShift {
     this.result = null;
     this.racers = {};
     for (const who of ["you", "rival"]) {
-      this.racers[who] = { who, x: STARTS[who].x, z: STARTS[who].z, hp: 3, inv: 0, boost: 0, ammo: 0, fireT: 0, door: 0, have: new Set(), fig: null, facing: Math.PI, path: [], pathT: 0, goal: null, stuck: 0, lastX: 0, lastZ: 0 };
+      this.racers[who] = { who, x: STARTS[who].x, z: STARTS[who].z, hp: 3, inv: 0, boost: 0, ammo: 0, fireT: 0, pistol: true, door: 0, have: new Set(), fig: null, facing: Math.PI, path: [], pathT: 0, goal: null, stuck: 0, lastX: 0, lastZ: 0 };
       this.attachFigure(this.racers[who]);
     }
     // Components: sample the 4-unit grid of clear outdoor points (rules from the map JSON),
@@ -595,7 +636,9 @@ class DeadShift {
     this.zombies = [];
     for (let k = 0; k < t.zombies; k++) {
       const p = randomWalkable(r, [STARTS.you, STARTS.rival], 34, 1);
-      this.zombies.push({ x: p.x, z: p.z, hx: p.x, hz: p.z, dir: r() * Math.PI * 2, wanderT: r() * 3, target: null, stun: 0, dead: 0, fall: 0, phase: r() * 6, speed: t.chase * (0.88 + r() * 0.24) });
+      const roll = r(), type = roll < ZTYPES.a.share ? "a" : roll < ZTYPES.a.share + ZTYPES.b.share ? "b" : "c";
+      const zt = ZTYPES[type];
+      this.zombies.push({ type, hp: zt.hp, x: p.x, z: p.z, hx: p.x, hz: p.z, dir: r() * Math.PI * 2, wanderT: r() * 3, target: null, stun: 0, dead: 0, fall: 0, phase: r() * 6, speed: Math.min(ZOMBIE_MAX_SPEED, t.chase * zt.speed * (0.92 + r() * 0.16)) });
     }
     this.shots = [];
     this.hudShow(true);
@@ -608,6 +651,7 @@ class DeadShift {
     for (const r of Object.values(this.racers || {})) r.fig && this.scene.remove(r.fig.group);
     this.comps = []; this.pickups = []; this.shots = []; this.zombies = []; this.racers = {};
     this.zBody.count = this.zLegL.count = this.zLegR.count = 0;
+    for (const list of Object.values(this.zPool || {})) for (const f of list) { f.owner = null; f.group.visible = false; }
   }
   spawnPickup(kind) {
     const avoid = [...(this.pickups || []).filter((p) => p.active), ...Object.values(this.racers || {}), ...(this.comps || []), STARTS.you, STARTS.rival, SHOPS.you, SHOPS.rival];
@@ -679,13 +723,21 @@ class DeadShift {
       if (r.who === "you") this.toast(p.kind === "gun" ? `Blaster · ${GUN_SHOTS} shots` : p.kind === "health" ? "+1 heart" : "Speed boost!", 1.3);
       r.path = []; r.goal = null;
     }
-    // Auto-fire at the nearest zombie in range.
+    // Auto-fire at the nearest zombie in range: blaster while it has ammo, otherwise the pistol.
     r.fireT = Math.max(0, r.fireT - dt);
-    if (r.ammo > 0 && r.fireT <= 0) {
-      let best = null, bd = GUN_RANGE;
+    const blaster = r.ammo > 0;
+    if ((blaster || r.pistol) && r.fireT <= 0) {
+      const range = blaster ? GUN_RANGE : PISTOL_RANGE;
+      let best = null, bd = range;
       for (const z of this.zombies) if (!z.dead) { const d = dist(z, r); if (d < bd) { bd = d; best = z; } }
-      if (best) { r.ammo -= 1; r.fireT = GUN_RATE; this.killZombie(best, r); }
+      if (best) {
+        if (blaster) r.ammo -= 1;
+        r.fireT = blaster ? GUN_RATE : PISTOL_RATE;
+        r.aimAt = best; r.aimT = 0.4;
+        this.shoot(best, r, blaster);
+      }
     }
+    r.aimT = Math.max(0, (r.aimT || 0) - dt);
     // Door panel.
     const shop = SHOPS[r.who];
     if (r.have.size === 3 && dist(r, shop) < 3.2) {
@@ -699,18 +751,20 @@ class DeadShift {
     r.hp -= 1; r.inv = INVULN; r.door = 0;
     const d = Math.max(0.01, dist(z, r));
     r.x += ((r.x - z.x) / d) * 1.6; r.z += ((r.z - z.z) / d) * 1.6; resolve(r, 0.45);
-    z.stun = 2.4; z.target = null; z.x -= ((r.x - z.x) / d) * 1.5; z.z -= ((r.z - z.z) / d) * 1.5;
+    z.attackT = 0.6; z.stun = 2.4; z.target = null; z.x -= ((r.x - z.x) / d) * 1.5; z.z -= ((r.z - z.z) / d) * 1.5;
     for (const o of this.zombies) if (o !== z && !o.dead && dist(o, r) < 2.5) o.stun = Math.max(o.stun, 0.8);
     if (r.who === "you") { this.toast(r.hp > 0 ? `Bitten! ${"♥".repeat(r.hp)}` : "", 1); this.shake = 0.35; }
     if (r.hp <= 0) this.finish(r.who === "you" ? "lose" : "win", r.who === "you" ? "The zombies got you." : "The zombies got the rival.");
   }
 
-  killZombie(z, by) {
-    z.dead = ZOMBIE_RESPAWN; z.fall = 0; z.target = null;
+  shoot(z, by, blaster) {
+    z.hp -= 1;
     const [ax, az] = toWorld(by.x, by.z), [bx, bz] = toWorld(z.x, z.z);
-    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ax, 1.2, az), new THREE.Vector3(bx, 1.2, bz)]);
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x8ff0ff, transparent: true, opacity: 1 }));
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ax, 1.15, az), new THREE.Vector3(bx, 1.1, bz)]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: blaster ? 0x8ff0ff : 0xffd27a, transparent: true, opacity: 1 }));
     this.scene.add(line); this.shots.push({ line, t: 0.15 });
+    if (z.hp <= 0) { z.dead = ZOMBIE_RESPAWN; z.fall = 0; z.target = null; }
+    else { z.stun = 0.5; const d = Math.max(0.01, dist(z, by)); z.x += ((z.x - by.x) / d) * 0.8; z.z += ((z.z - by.z) / d) * 0.8; }
   }
 
   zombieTick(dt) {
@@ -723,7 +777,7 @@ class DeadShift {
       if (z.dead) {
         z.fall = Math.min(1, z.fall + dt * 3);
         z.dead -= dt;
-        if (z.dead <= 0) { const p = randomWalkable(r, racers, 30, 1); Object.assign(z, { x: p.x, z: p.z, hx: p.x, hz: p.z, dead: 0, fall: 0, target: null }); }
+        if (z.dead <= 0) { const p = randomWalkable(r, racers, 30, 1); Object.assign(z, { x: p.x, z: p.z, hx: p.x, hz: p.z, dead: 0, fall: 0, target: null, hp: ZTYPES[z.type].hp }); }
         continue;
       }
       if (z.stun > 0) { z.stun -= dt; continue; }
@@ -853,12 +907,37 @@ class DeadShift {
       if (!r.fig) { this.attachFigure(r); if (!r.fig) continue; }
       const [wx, wz] = toWorld(r.x, r.z);
       r.fig.group.position.set(wx, 0, wz);
-      const cur = r.fig.group.rotation.y, want = r.facing;
+      const cur = r.fig.group.rotation.y, want = r.aimT > 0 && r.aimAt ? Math.atan2(r.aimAt.x - r.x, -(r.aimAt.z - r.z)) : r.facing;
       r.fig.group.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 12);
       r.fig.group.visible = !(r.inv > 0 && Math.floor(now * 14) % 2 === 0);
-      if (r.fig.mixer) { this.play(r.fig, this.state !== "play" ? "Idle" : r.speedNow > 5.4 ? "Running_A" : r.speedNow > 0.2 ? "Running_A" : "Idle"); r.fig.mixer.update(dt); }
+      if (r.fig.mixer) { if (r.fig.oneshot > 0) r.fig.oneshot -= dt; this.play(r.fig, this.state !== "play" ? "Idle" : r.speedNow > 5.4 ? "Running_A" : r.speedNow > 0.2 ? "Running_A" : "Idle"); r.fig.mixer.update(dt); }
     }
-    // Zombies.
+    // Zombies: kit models from a pool for the ones near the camera; low-poly stand-ins if models are missing.
+    if (this.useZombieModels) {
+      this.zBody.count = this.zLegL.count = this.zLegR.count = 0;
+      const [cfx, cfz] = you ? [you.x, you.z] : [W / 2, H / 2];
+      for (const z of this.zombies || []) {
+        const near = Math.abs(z.x - cfx) < DRAW_RADIUS && Math.abs(z.z - cfz) < DRAW_RADIUS && !(z.dead && z.fall >= 1 && z.dead < ZOMBIE_RESPAWN - 2.2);
+        if (!near) { if (z.fig) { z.fig.group.visible = false; z.fig.owner = null; z.fig = null; } continue; }
+        if (!z.fig) { const f = this.zPool[z.type].find((q) => !q.owner); if (!f) continue; f.owner = z; z.fig = f; f.group.visible = true; f.root.rotation.set(0, 0, 0); f.root.position.y = f.root.userData.y0 ??= f.root.position.y; }
+        const f = z.fig, [wx, wz] = toWorld(z.x, z.z);
+        f.group.position.set(wx, 0, wz);
+        const want = z.face || 0, cur = f.group.rotation.y;
+        f.group.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 8);
+        if (z.dead) {
+          f.root.rotation.x = -z.fall * Math.PI / 2; f.root.position.y = f.root.userData.y0 + z.fall * 0.25;
+          this.play(f, "Idle");
+        } else {
+          f.root.rotation.x = 0; f.root.position.y = f.root.userData.y0;
+          if (z.attackT > 0) { z.attackT = 0; this.play(f, "Interact", true); }
+          else this.play(f, z.target && !z.stun ? "Running_A" : z.moving ? "Walking_A" : "Idle");
+          const act = f.action; if (act) act.timeScale = f.cur === "Running_A" ? 0.75 + z.speed * 0.15 : f.cur === "Walking_A" ? 0.55 : 1;
+        }
+        if (f.oneshot > 0) f.oneshot -= dt;
+        f.mixer.update(dt);
+      }
+      for (const list of Object.values(this.zPool)) for (const f of list) if (f.owner && !this.zombies.includes(f.owner)) { f.owner = null; f.group.visible = false; }
+    } else {
     let n = 0;
     for (const z of this.zombies || []) {
       if (n >= this.zMax) break;
@@ -878,6 +957,7 @@ class DeadShift {
     }
     this.zBody.count = this.zLegL.count = this.zLegR.count = n;
     for (const m of [this.zBody, this.zLegL, this.zLegR]) m.instanceMatrix.needsUpdate = true;
+    }
     // Items spin and bob.
     for (const c of this.comps || []) if (c.mesh.visible) { c.mesh.userData.core.rotation.y += dt * 1.6; c.mesh.userData.core.position.y = 1.2 + Math.sin(now * 2 + c.x) * 0.15; }
     for (const p of this.pickups || []) if (p.mesh.visible) { p.mesh.userData.core.rotation.y += dt * 2; p.mesh.userData.core.position.y = 1.1 + Math.sin(now * 2.4 + p.z) * 0.12; }
@@ -894,6 +974,23 @@ class DeadShift {
     this.camera.position.lerp(target, Math.min(1, dt * (this.state === "menu" ? 0.6 : 5)));
     if (this.shake > 0) { this.shake -= dt; this.camera.position.x += (Math.random() - 0.5) * this.shake; this.camera.position.y += (Math.random() - 0.5) * this.shake; }
     this.camera.lookAt(fx, 0.8, fz - (this.state === "menu" ? 0 : 3));
+    // Fade buildings that sit between the camera and the player.
+    if (you && this.buildingsFx) {
+      const cam = this.camera.position, [hx, hz] = toWorld(you.x, you.z);
+      const head = this.tmpV.set(hx, 1.4, hz), dir = new THREE.Vector3().subVectors(head, cam), len = dir.length();
+      const ray = new THREE.Ray(cam.clone(), dir.normalize()), hit = new THREE.Vector3(), box = new THREE.Box3();
+      for (const b of this.buildingsFx) {
+        const [ax, az] = toWorld(b.x0, b.z1), [bx, bz] = toWorld(b.x1, b.z0);
+        box.min.set(ax - 0.5, 0, az - 0.5); box.max.set(bx + 0.5, b.h + 1.5, bz + 0.5);
+        const blocking = box.containsPoint(cam) || (ray.intersectBox(box, hit) && hit.distanceTo(cam) < len - 0.5);
+        const want = blocking ? 0.22 : 1;
+        if (Math.abs(b.fade - want) > 0.01) {
+          b.fade += (want - b.fade) * Math.min(1, dt * 8);
+          for (const m of b.mats) { m.opacity = b.fade; m.depthWrite = b.fade > 0.95; }
+          for (const e of b.extras) e.visible = b.fade > 0.6;
+        }
+      }
+    }
     // Shadow camera + lamp lights track the focus point.
     this.moon.position.set(fx - 30, 60, fz + 20); this.moon.target.position.set(fx, 0, fz);
     if (!this.lampT || now - this.lampT > 0.5) {
@@ -930,8 +1027,8 @@ class DeadShift {
       const f = document.getElementById("banner-fill"); f.style.width = `${(door / DOOR_SECONDS) * 100}%`; f.style.background = mine ? "#3ddc84" : "#b07cff";
     } else banner.hidden = true;
     const ammo = document.getElementById("ammo");
-    ammo.hidden = you.ammo <= 0 && you.boost <= 0;
-    ammo.textContent = [you.ammo > 0 ? `Blaster ${you.ammo}` : "", you.boost > 0 ? `Speed ${Math.ceil(you.boost)}s` : ""].filter(Boolean).join(" · ");
+    ammo.hidden = false;
+    ammo.textContent = [you.ammo > 0 ? `Blaster ${you.ammo}` : "Pistol", you.boost > 0 ? `Speed ${Math.ceil(you.boost)}s` : ""].filter(Boolean).join(" · ");
     this.drawMinimap();
   }
   buildMinimapBase() {
