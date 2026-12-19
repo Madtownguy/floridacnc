@@ -13,8 +13,14 @@ let DOOR_SECONDS = 5;
 let PLAYER_SPEED = 3.2;
 const BOOST = 1.45, BOOST_SECONDS = 8;
 const AGGRO = 8, GIVE_UP = 14, HIT_RADIUS = 0.9, INVULN = 2.4;
-const GUN_SHOTS = 10, GUN_RANGE = 9, GUN_RATE = 0.35;       // blaster pickup (rapid fire)
-const PISTOL_RANGE = 7, PISTOL_RATE = 1.1;                    // everyone starts with a pistol, unlimited ammo
+const PISTOL_RANGE = 7, PISTOL_RATE = 1.1; // everyone starts with a pistol, unlimited ammo
+// Gun pickups (cast kit v6). Ammo runs out, then you're back on the pistol.
+const WEAPONS = {
+  shotgun: { name: "Shotgun", ammo: 8, rate: 0.9, range: 6.5, pellets: 3, color: 0xffb35c, model: "guns/shotgun" },
+  mpx: { name: "MPX", ammo: 30, rate: 0.2, range: 9, pellets: 1, color: 0xffe08a, model: "guns/mpx" },
+  minigun: { name: "Minigun", ammo: 80, rate: 0.08, range: 10, pellets: 1, color: 0xfff1b0, model: "guns/minigun" },
+};
+const GUN_WEIGHTS = [["mpx", 0.4], ["shotgun", 0.4], ["minigun", 0.2]];
 // Zombie types from cast kit v4. C (almost no clothes) is the fastest; B's hard hat takes two hits.
 const ZTYPES = {
   a: { model: "zombie-a", speed: 1.0, hp: 1, share: 0.5 },
@@ -65,9 +71,9 @@ function applyMap(m) {
   for (const o of OBSTACLES) props.push(o);
 }
 const COMP = [
-  { id: "a", name: "Circuit board", color: 0x2f8cff },
-  { id: "b", name: "Power cell", color: 0xf5c518 },
-  { id: "c", name: "Access chip", color: 0x36d06a },
+  { id: "a", name: "Circuit board", color: 0x36d06a, model: "pickups/circuit-board" },
+  { id: "b", name: "Power cell", color: 0xf5c518, model: "pickups/power-cell" },
+  { id: "c", name: "Access chip", color: 0x2f8cff, model: "pickups/access-chip" },
 ];
 const RIVAL_TINT = 0xa468ff;
 
@@ -378,6 +384,14 @@ class DeadShift {
     this.lights = [];
     for (let k = 0; k < 5; k++) { const L = new THREE.PointLight(0xffb36b, 30, 26, 1.6); s.add(L); this.lights.push(L); }
 
+    // Player light: keeps the area around you clearly lit at night.
+    this.playerLight = new THREE.PointLight(0xfff0d6, 55, 18, 1.5);
+    this.playerLight.position.set(0, 5, 0);
+    s.add(this.playerLight);
+    this.playerGlow = new THREE.Mesh(new THREE.PlaneGeometry(13, 13), new THREE.MeshBasicMaterial({ map: glowTex("255,236,200"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.35 }));
+    this.playerGlow.rotation.x = -Math.PI / 2; this.playerGlow.visible = false;
+    s.add(this.playerGlow);
+
     this.buildProps();
     buildGrid();
     this.buildSkyline();
@@ -498,6 +512,29 @@ class DeadShift {
       for (let k = 0; k < POOL_PER_TYPE; k++) { const f = this.makeFigure(gl); f.group.visible = false; f.owner = null; this.scene.add(f.group); this.zPool[t].push(f); }
     }
     this.useZombieModels = Object.keys(this.zPool).length === 3;
+    // Pickup and gun props.
+    const propNames = ["pickups/circuit-board", "pickups/power-cell", "pickups/access-chip", "pickups/health", "pickups/speed", "pickups/access-module", "guns/shotgun", "guns/mpx", "guns/minigun"];
+    const props = await Promise.all(propNames.map((n) => load(`./models/${n}.glb`)));
+    this.props = {};
+    propNames.forEach((n, k) => { if (props[k]) this.props[n] = props[k].scene; });
+    this.ready = true;
+    const go = document.getElementById("go"); go.disabled = false; go.textContent = "Start shift";
+  }
+  // Clone a prop at a given world size (longest side), optionally tinted toward a colour.
+  prop(name, size, tint, tilt = 0) {
+    const src = this.props?.[name];
+    if (!src) return null;
+    const m = src.clone(true);
+    m.traverse((n) => {
+      if (!n.isMesh) return;
+      n.castShadow = true;
+      if (tint) { n.material = n.material.clone(); n.material.color?.lerp(new THREE.Color(tint), 0.6); if (n.material.emissive) n.material.emissive.lerp(new THREE.Color(tint), 0.6); }
+    });
+    const box = new THREE.Box3().setFromObject(m), v = box.getSize(new THREE.Vector3());
+    m.scale.setScalar(size / Math.max(v.x, v.y, v.z, 0.001));
+    const g = new THREE.Group();
+    if (tilt) { const t = new THREE.Group(); t.rotation.x = -tilt; t.add(m); g.add(t); } else g.add(m);
+    return g;
   }
   makeFigure(gltf, tint) {
     const g = new THREE.Group();
@@ -549,9 +586,23 @@ class DeadShift {
       const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.17, 0.09), dark); grip.position.set(0, -0.05, 0); grip.rotation.x = 0.25;
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.03, 0.2), trim); stripe.position.set(0, 0.1, 0.12);
       gun.add(slide, grip, stripe);
-      const inv = 1 / (this.charScale || 1); gun.scale.setScalar(inv * 1.1);
-      r.fig.hand.add(gun); r.fig.gun = gun;
+      const inv = 1 / (this.charScale || 1); gun.scale.setScalar(inv * 1.5);
+      r.fig.hand.add(gun); r.fig.gun = gun; r.fig.pistol = gun;
     }
+    this.holdGun(r);
+  }
+  // Show the picked-up gun in the hand (pistol when there's none).
+  holdGun(r) {
+    const f = r.fig; if (!f?.hand) return;
+    if (f.held) { f.hand.remove(f.held); f.held = null; }
+    const wpn = r.weapon && r.ammo > 0 ? WEAPONS[r.weapon] : null;
+    if (f.pistol) f.pistol.visible = !wpn;
+    if (!wpn) return;
+    const g = this.prop(wpn.model, r.weapon === "minigun" ? 1.2 : 1.0);
+    if (!g) { if (f.pistol) f.pistol.visible = true; return; }
+    g.rotation.y = -Math.PI / 2; // model barrel +X -> forward
+    g.scale.multiplyScalar(1 / (this.charScale || 1));
+    f.hand.add(g); f.held = g;
   }
 
   // ---------------------------------------------------------------- items
@@ -559,8 +610,9 @@ class DeadShift {
     const col = mine ? comp.color : RIVAL_TINT;
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.55 });
-    let core;
-    if (comp.id === "a") { core = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 0.9), mat); const chip = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.4), new THREE.MeshLambertMaterial({ color: 0xd8dde4 })); chip.position.y = 0.15; core.add(chip); }
+    let core = this.prop(comp.model, 1.8, mine ? null : RIVAL_TINT, 0.9);
+    if (core) {}
+    else if (comp.id === "a") { core = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 0.9), mat); const chip = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.4), new THREE.MeshLambertMaterial({ color: 0xd8dde4 })); chip.position.y = 0.15; core.add(chip); }
     else if (comp.id === "b") { core = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.1, 12), mat); core.rotation.z = Math.PI / 2; }
     else { core = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.9), mat); const lock = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.12), new THREE.MeshLambertMaterial({ color: 0x1f2a22 })); lock.position.y = 0.2; core.add(lock); }
     core.position.y = 1.2; g.add(core);
@@ -572,11 +624,13 @@ class DeadShift {
     return g;
   }
   makePickupMesh(kind) {
-    const col = kind === "gun" ? 0xa468ff : kind === "health" ? 0x36d06a : 0xf5c518;
+    const isGun = !!WEAPONS[kind];
+    const col = isGun ? 0xff9a3c : kind === "health" ? 0x36d06a : 0xf5c518;
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 });
-    const core = new THREE.Group();
-    if (kind === "health") { core.add(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.26, 0.26), mat), new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.8, 0.26), mat)); }
+    let core = isGun ? this.prop(WEAPONS[kind].model, kind === "minigun" ? 2.0 : 1.85, null, 0.6) : this.prop(`pickups/${kind}`, 1.45, null, 0.9);
+    if (core) {}
+    else if ((core = new THREE.Group()) && kind === "health") { core.add(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.26, 0.26), mat), new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.8, 0.26), mat)); }
     else if (kind === "speed") { const s = new THREE.Shape([new THREE.Vector2(0.1, 0.5), new THREE.Vector2(-0.3, -0.05), new THREE.Vector2(0, -0.05), new THREE.Vector2(-0.1, -0.5), new THREE.Vector2(0.3, 0.08), new THREE.Vector2(0, 0.08)]); core.add(new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: false }), mat)); }
     else { const b = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.26), mat); const grip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.4, 0.22), mat); grip.position.set(-0.22, -0.28, 0); const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 10), new THREE.MeshLambertMaterial({ color: 0x5fe0ff, emissive: 0x5fe0ff })); muzzle.rotation.z = Math.PI / 2; muzzle.position.x = 0.48; core.add(b, grip, muzzle); }
     core.position.y = 1.1; g.add(core);
@@ -631,7 +685,8 @@ class DeadShift {
     });
     // Random pickups anywhere walkable.
     this.pickups = [];
-    for (let k = 0; k < PICKUP_COUNT; k++) this.spawnPickup(["gun", "health", "speed"][k % 3]);
+    const gunKind = () => { let x = r(); for (const [k, w] of GUN_WEIGHTS) { if ((x -= w) <= 0) return k; } return "mpx"; };
+    for (let k = 0; k < PICKUP_COUNT; k++) this.spawnPickup(k % 3 === 0 ? gunKind() : k % 3 === 1 ? "health" : "speed");
     // Zombies.
     this.zombies = [];
     for (let k = 0; k < t.zombies; k++) {
@@ -648,7 +703,7 @@ class DeadShift {
     for (const c of this.comps || []) this.scene.remove(c.mesh);
     for (const p of this.pickups || []) this.scene.remove(p.mesh);
     for (const s of this.shots || []) this.scene.remove(s.line);
-    for (const r of Object.values(this.racers || {})) r.fig && this.scene.remove(r.fig.group);
+    for (const r of Object.values(this.racers || {})) { r.fig && this.scene.remove(r.fig.group); r.module && this.scene.remove(r.module); }
     this.comps = []; this.pickups = []; this.shots = []; this.zombies = []; this.racers = {};
     this.zBody.count = this.zLegL.count = this.zLegR.count = 0;
     for (const list of Object.values(this.zPool || {})) for (const f of list) { f.owner = null; f.group.visible = false; }
@@ -719,22 +774,30 @@ class DeadShift {
     for (const p of this.pickups) if (p.active && dist(p, r) < 1.8) {
       if (p.kind === "health" && r.hp >= 3) continue;
       p.active = false; p.mesh.visible = false; p.respawn = PICKUP_RESPAWN;
-      if (p.kind === "gun") r.ammo = GUN_SHOTS; else if (p.kind === "health") r.hp = Math.min(3, r.hp + 1); else r.boost = BOOST_SECONDS;
-      if (r.who === "you") this.toast(p.kind === "gun" ? `Blaster · ${GUN_SHOTS} shots` : p.kind === "health" ? "+1 heart" : "Speed boost!", 1.3);
+      const wpn = WEAPONS[p.kind];
+      if (wpn) { r.weapon = p.kind; r.ammo = wpn.ammo; this.holdGun(r); }
+      else if (p.kind === "health") r.hp = Math.min(3, r.hp + 1); else r.boost = BOOST_SECONDS;
+      if (r.who === "you") this.toast(wpn ? `${wpn.name} · ${wpn.ammo} rounds` : p.kind === "health" ? "+1 heart" : "Speed boost!", 1.3);
       r.path = []; r.goal = null;
     }
-    // Auto-fire at the nearest zombie in range: blaster while it has ammo, otherwise the pistol.
+    // Auto-fire at the nearest zombie in range: picked-up gun while it has ammo, otherwise the pistol.
     r.fireT = Math.max(0, r.fireT - dt);
-    const blaster = r.ammo > 0;
-    if ((blaster || r.pistol) && r.fireT <= 0) {
-      const range = blaster ? GUN_RANGE : PISTOL_RANGE;
-      let best = null, bd = range;
-      for (const z of this.zombies) if (!z.dead) { const d = dist(z, r); if (d < bd) { bd = d; best = z; } }
-      if (best) {
-        if (blaster) r.ammo -= 1;
-        r.fireT = blaster ? GUN_RATE : PISTOL_RATE;
-        r.aimAt = best; r.aimT = 0.4;
-        this.shoot(best, r, blaster);
+    const wpn = r.ammo > 0 ? WEAPONS[r.weapon] : null;
+    if ((wpn || r.pistol) && r.fireT <= 0) {
+      const range = wpn ? wpn.range : PISTOL_RANGE;
+      const inRange = this.zombies.filter((z) => !z.dead && dist(z, r) < range).sort((a, b) => dist(a, r) - dist(b, r));
+      if (inRange.length) {
+        const first = inRange[0];
+        let targets = [first];
+        if (wpn?.pellets > 1) {
+          // Shotgun: also hits zombies inside a cone toward the first target.
+          const ax = first.x - r.x, az = first.z - r.z, al = Math.hypot(ax, az) || 1;
+          targets = inRange.filter((z) => { const bx = z.x - r.x, bz = z.z - r.z, bl = Math.hypot(bx, bz) || 1; return (ax * bx + az * bz) / (al * bl) > 0.82; }).slice(0, wpn.pellets);
+        }
+        for (const z of targets) this.shoot(z, r, wpn ? wpn.color : 0xffd27a);
+        if (wpn) { r.ammo -= 1; if (r.ammo <= 0) { r.weapon = null; this.holdGun(r); if (r.who === "you") this.toast("Out of ammo · pistol", 1.2); } }
+        r.fireT = wpn ? wpn.rate : PISTOL_RATE;
+        r.aimAt = first; r.aimT = 0.4;
       }
     }
     r.aimT = Math.max(0, (r.aimT || 0) - dt);
@@ -757,11 +820,11 @@ class DeadShift {
     if (r.hp <= 0) this.finish(r.who === "you" ? "lose" : "win", r.who === "you" ? "The zombies got you." : "The zombies got the rival.");
   }
 
-  shoot(z, by, blaster) {
+  shoot(z, by, color) {
     z.hp -= 1;
     const [ax, az] = toWorld(by.x, by.z), [bx, bz] = toWorld(z.x, z.z);
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ax, 1.15, az), new THREE.Vector3(bx, 1.1, bz)]);
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: blaster ? 0x8ff0ff : 0xffd27a, transparent: true, opacity: 1 }));
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1 }));
     this.scene.add(line); this.shots.push({ line, t: 0.15 });
     if (z.hp <= 0) { z.dead = ZOMBIE_RESPAWN; z.fall = 0; z.target = null; }
     else { z.stun = 0.5; const d = Math.max(0.01, dist(z, by)); z.x += ((z.x - by.x) / d) * 0.8; z.z += ((z.z - by.z) / d) * 0.8; }
@@ -961,6 +1024,12 @@ class DeadShift {
     // Items spin and bob.
     for (const c of this.comps || []) if (c.mesh.visible) { c.mesh.userData.core.rotation.y += dt * 1.6; c.mesh.userData.core.position.y = 1.2 + Math.sin(now * 2 + c.x) * 0.15; }
     for (const p of this.pickups || []) if (p.mesh.visible) { p.mesh.userData.core.rotation.y += dt * 2; p.mesh.userData.core.position.y = 1.1 + Math.sin(now * 2.4 + p.z) * 0.12; }
+    // Assembled access module hovers over anyone carrying all three parts.
+    for (const r of Object.values(this.racers || {})) {
+      if (!r.fig) continue;
+      if (r.have.size === 3 && !r.module) { r.module = this.prop("pickups/access-module", 1.05, r.who === "rival" ? RIVAL_TINT : null, 0.9); if (r.module) this.scene.add(r.module); }
+      if (r.module) { const [mx, mz] = toWorld(r.x, r.z); r.module.position.set(mx, 2.55 + Math.sin(now * 3) * 0.1, mz); r.module.rotation.y += dt * 2; }
+    }
     for (const [who, ring] of Object.entries(this.goalRings || {})) { const r = this.racers?.[who]; ring.material.opacity = r && r.have.size === 3 ? 0.55 + Math.sin(now * 6) * 0.35 : 0.3; }
     for (const b of this.blinkers || []) b.visible = Math.floor(now * 1.2 + b.position.x) % 2 === 0;
 
@@ -974,6 +1043,11 @@ class DeadShift {
     this.camera.position.lerp(target, Math.min(1, dt * (this.state === "menu" ? 0.6 : 5)));
     if (this.shake > 0) { this.shake -= dt; this.camera.position.x += (Math.random() - 0.5) * this.shake; this.camera.position.y += (Math.random() - 0.5) * this.shake; }
     this.camera.lookAt(fx, 0.8, fz - (this.state === "menu" ? 0 : 3));
+    if (you) {
+      const [px, pz] = toWorld(you.x, you.z);
+      this.playerLight.position.set(px, 5, pz + 1.5);
+      this.playerGlow.position.set(px, 0.16, pz); this.playerGlow.visible = true;
+    } else { this.playerLight.position.set(fx, 5, fz); this.playerGlow.visible = false; }
     // Fade buildings that sit between the camera and the player.
     if (you && this.buildingsFx) {
       const cam = this.camera.position, [hx, hz] = toWorld(you.x, you.z);
@@ -1028,7 +1102,7 @@ class DeadShift {
     } else banner.hidden = true;
     const ammo = document.getElementById("ammo");
     ammo.hidden = false;
-    ammo.textContent = [you.ammo > 0 ? `Blaster ${you.ammo}` : "Pistol", you.boost > 0 ? `Speed ${Math.ceil(you.boost)}s` : ""].filter(Boolean).join(" · ");
+    ammo.textContent = [you.ammo > 0 && WEAPONS[you.weapon] ? `${WEAPONS[you.weapon].name} ${you.ammo}` : "Pistol", you.boost > 0 ? `Speed ${Math.ceil(you.boost)}s` : ""].filter(Boolean).join(" · ");
     this.drawMinimap();
   }
   buildMinimapBase() {
@@ -1087,7 +1161,9 @@ class DeadShift {
     this.paintTiers = paintTiers;
     paintTiers();
     const back = () => { location.href = "./index.html"; };
-    document.getElementById("go").addEventListener("click", () => { document.getElementById("start").hidden = true; this.newMatch(); });
+    const go = document.getElementById("go");
+    if (!this.ready) { go.disabled = true; go.textContent = "Loading…"; }
+    go.addEventListener("click", () => { if (!this.ready) return; document.getElementById("start").hidden = true; this.newMatch(); });
     document.getElementById("back").addEventListener("click", back);
     document.getElementById("end-back").addEventListener("click", back);
     document.getElementById("again").addEventListener("click", () => { document.getElementById("end").hidden = true; document.getElementById("start").hidden = false; this.clearMatch(); this.state = "menu"; this.save = loadSave(); paintTiers(); });
