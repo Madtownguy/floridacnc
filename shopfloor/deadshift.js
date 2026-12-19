@@ -14,7 +14,7 @@ let PLAYER_SPEED = 3.2;
 const BOOST = 1.45, BOOST_SECONDS = 8;
 // Survival tuning: zombies are the main threat; many matches end with someone dead.
 const TUNE = {
-  aggro: 12, giveUp: 20, hitRadius: 0.95, invuln: 1.3,
+  aggro: 10, giveUp: 18, hitRadius: 0.9, invuln: 1.5,
   biteStun: 0.9, crowdStun: 0.3,          // how long zombies back off after a bite
   guardShare: 0.45, guardRadius: 22,      // share of zombies that spawn around the parts
   startSafe: 48,                          // no zombies spawn this close to the start line
@@ -47,11 +47,11 @@ let PICKUP_COUNT = 32; const PICKUP_RESPAWN = 30;
 // Difficulty tiers. Win a tier to unlock the next. Rewards go to Shop Floor.
 // Speeds are at the faster pace (player 4.3). The rival is always slower than you.
 const TIERS = [
-  { name: "Night Shift", sub: "150 zombies", zombies: 150, rival: 3.3, chase: 3.0, cash: 15e3, xp: 400 },
-  { name: "Graveyard Shift", sub: "190 zombies", zombies: 190, rival: 3.5, chase: 3.2, cash: 3e4, xp: 700 },
-  { name: "Double Shift", sub: "230 zombies", zombies: 230, rival: 3.7, chase: 3.4, cash: 6e4, xp: 1100 },
-  { name: "Overtime", sub: "270 zombies", zombies: 270, rival: 3.85, chase: 3.6, cash: 12e4, xp: 1600 },
-  { name: "Dead Shift", sub: "320 zombies · relentless", zombies: 320, rival: 4.0, chase: 3.8, cash: 24e4, xp: 2200 },
+  { name: "Night Shift", sub: "110 zombies", zombies: 110, rival: 3.3, chase: 3.0, cash: 15e3, xp: 400 },
+  { name: "Graveyard Shift", sub: "150 zombies", zombies: 150, rival: 3.5, chase: 3.2, cash: 3e4, xp: 700 },
+  { name: "Double Shift", sub: "190 zombies", zombies: 190, rival: 3.7, chase: 3.4, cash: 6e4, xp: 1100 },
+  { name: "Overtime", sub: "230 zombies", zombies: 230, rival: 3.85, chase: 3.6, cash: 12e4, xp: 1600 },
+  { name: "Dead Shift", sub: "280 zombies · relentless", zombies: 280, rival: 4.0, chase: 3.8, cash: 24e4, xp: 2200 },
 ];
 const PACE = 1.35; // everything runs faster than the map file's recommended 3.2
 const LOSS_XP = 100, DRAW_XP = 200;
@@ -783,6 +783,18 @@ class DeadShift {
     const mag = Math.hypot(ix, iy);
     if (mag > 1) { ix /= mag; iy /= mag; }
     this.moveRacer(you, ix, -iy, dt);
+    you.aiming = false;
+    const aim = this.input.aim;
+    if (aim && aim.id != null && this.viewW) {
+      const ndc = new THREE.Vector2((aim.x / this.viewW) * 2 - 1, -(aim.y / this.viewH) * 2 + 1);
+      this.raycaster ||= new THREE.Raycaster();
+      this.raycaster.setFromCamera(ndc, this.camera);
+      const hit = new THREE.Vector3();
+      if (this.raycaster.ray.intersectPlane(this.aimPlane ||= new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.1), hit)) {
+        const mx = hit.x + W / 2, mz = H / 2 - hit.z, dx = mx - you.x, dz = mz - you.z;
+        if (Math.hypot(dx, dz) > 0.3) { you.aimDir = Math.atan2(dx, -dz); you.aiming = true; you.aimPoint = { x: mx, z: mz }; }
+      }
+    }
     this.rivalBrain(rival, dt);
     for (const r of [you, rival]) this.racerTick(r, dt);
     this.zombieTick(dt);
@@ -830,9 +842,10 @@ class DeadShift {
     // The rival fires on its own, but reacts slowly and misses some shots.
     r.fireT = Math.max(0, r.fireT - dt);
     const wpn = r.ammo > 0 && WEAPONS[r.weapon] ? WEAPONS[r.weapon] : PISTOL;
-    const wantFire = r.who === "you" ? this.input.fire || this.input.keys.has(" ") : true;
+    const wantFire = r.who === "you" ? r.aiming || this.input.fire || this.input.keys.has(" ") : true;
     if (wantFire && r.fireT <= 0) {
-      const fx = Math.sin(r.facing), fz = -Math.cos(r.facing); // facing -> map direction
+      const dirA = r.who === "you" && r.aiming ? r.aimDir : r.facing;
+      const fx = Math.sin(dirA), fz = -Math.cos(dirA); // direction -> map vector
       let targets = [];
       if (r.who === "you") {
         const cosCone = Math.cos(wpn.cone);
@@ -1025,7 +1038,7 @@ class DeadShift {
       if (!r.fig) { this.attachFigure(r); if (!r.fig) continue; }
       const [wx, wz] = toWorld(r.x, r.z);
       r.fig.group.position.set(wx, 0, wz);
-      const cur = r.fig.group.rotation.y, want = r.aimT > 0 && r.aimAt ? Math.atan2(r.aimAt.x - r.x, -(r.aimAt.z - r.z)) : r.facing;
+      const cur = r.fig.group.rotation.y, want = r.aiming ? r.aimDir : r.aimT > 0 && r.aimAt ? Math.atan2(r.aimAt.x - r.x, -(r.aimAt.z - r.z)) : r.facing;
       r.fig.group.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 12);
       r.fig.group.visible = !(r.inv > 0 && Math.floor(now * 14) % 2 === 0);
       if (r.fig.mixer) { if (r.fig.oneshot > 0) r.fig.oneshot -= dt; if (r.fig.action) r.fig.action.timeScale = r.speedNow > 0.2 ? Math.max(0.9, r.speedNow / 3.6) : 1; this.play(r.fig, this.state !== "play" ? "Idle" : r.speedNow > 5.4 ? "Running_A" : r.speedNow > 0.2 ? "Running_A" : "Idle"); r.fig.mixer.update(dt); }
@@ -1094,17 +1107,23 @@ class DeadShift {
     let fx, fz;
     if (you) [fx, fz] = toWorld(you.x, you.z); else { fx = Math.sin(now * 0.05) * 60; fz = Math.cos(now * 0.05) * 40; }
     const portrait = this.camera.aspect < 1;
-    const off = this.state === "menu" ? [0, 60, 75] : portrait ? [0, 13, 15] : [0, 10, 13];
+    const off = this.state === "menu" ? [0, 60, 75] : portrait ? [0, 13, 15] : [0, 12.5, 7.5];
     const target = new THREE.Vector3(fx + off[0], off[1], fz + off[2]);
     if (!this.camReady) { this.camera.position.copy(target); this.camReady = true; }
     this.camera.position.lerp(target, Math.min(1, dt * (this.state === "menu" ? 0.6 : 5)));
     if (this.shake > 0) { this.shake -= dt; this.camera.position.x += (Math.random() - 0.5) * this.shake; this.camera.position.y += (Math.random() - 0.5) * this.shake; }
-    this.camera.lookAt(fx, 0.8, fz - (this.state === "menu" ? 0 : 3));
+    this.camera.lookAt(fx, 0.8, fz - (this.state === "menu" ? 0 : portrait ? 3 : 0.5));
     if (you) {
       const [px, pz] = toWorld(you.x, you.z);
       this.playerLight.position.set(px, 5, pz + 1.5);
       this.playerGlow.position.set(px, 0.27, pz); this.playerGlow.visible = true;
     } else { this.playerLight.position.set(fx, 5, fz); this.playerGlow.visible = false; }
+    if (!this.aimRing) {
+      this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.7, 24), new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+      this.aimRing.rotation.x = -Math.PI / 2; this.aimRing.renderOrder = 4; this.scene.add(this.aimRing);
+    }
+    this.aimRing.visible = !!(you && you.aiming && this.state === "play");
+    if (this.aimRing.visible) { const [ax, az] = toWorld(you.aimPoint.x, you.aimPoint.z); this.aimRing.position.set(ax, 0.3, az); }
     // Fade buildings that sit between the camera and the player.
     if (you && this.buildingsFx) {
       const cam = this.camera.position, [hx, hz] = toWorld(you.x, you.z);
@@ -1133,8 +1152,9 @@ class DeadShift {
 
   // ---------------------------------------------------------------- HUD
   hudShow(on) {
-    for (const id of ["bar", "mini", "fire"]) document.getElementById(id).hidden = !on;
-    if (!on) this.input.fire = false;
+    for (const id of ["bar", "mini"]) document.getElementById(id).hidden = !on;
+    document.getElementById("fire").hidden = true;
+    if (!on) { this.input.fire = false; if (this.input.aim) this.input.aim.id = null; }
     if (!on) { document.getElementById("banner").hidden = true; document.getElementById("ammo").hidden = true; }
   }
   hudTick() {
@@ -1203,9 +1223,22 @@ class DeadShift {
       this.input.x = dx / R; this.input.y = dy / R; knob.style.transform = `translate(${dx}px,${dy}px)`;
     };
     const up = (id) => { if (this.input.pointer !== id) return; this.input.pointer = null; this.input.x = this.input.y = 0; joy.hidden = true; };
-    this.canvas.addEventListener("pointerdown", (e) => { this.canvas.setPointerCapture?.(e.pointerId); down(...this.toApp(e.clientX, e.clientY), e.pointerId); });
-    this.canvas.addEventListener("pointermove", (e) => move(...this.toApp(e.clientX, e.clientY), e.pointerId));
-    for (const ev of ["pointerup", "pointercancel"]) this.canvas.addEventListener(ev, (e) => up(e.pointerId));
+    // Twin-stick: a touch on the left half moves, a touch on the right half aims and fires at that spot.
+    // With a mouse, the mouse always aims (WASD moves).
+    const aim = this.input.aim = { id: null, x: 0, y: 0 };
+    this.canvas.addEventListener("pointerdown", (e) => {
+      if (this.state !== "play") return;
+      try { this.canvas.setPointerCapture?.(e.pointerId); } catch {}
+      const [x, y] = this.toApp(e.clientX, e.clientY);
+      // Aim if: a mouse, a second finger while already moving, or a touch on the right side.
+      if (e.pointerType === "mouse" || this.input.pointer != null || x > this.viewW * 0.45) { aim.id = e.pointerId; aim.x = x; aim.y = y; }
+      else down(x, y, e.pointerId);
+    });
+    this.canvas.addEventListener("pointermove", (e) => {
+      const [x, y] = this.toApp(e.clientX, e.clientY);
+      if (aim.id === e.pointerId) { aim.x = x; aim.y = y; } else move(x, y, e.pointerId);
+    });
+    for (const ev of ["pointerup", "pointercancel"]) this.canvas.addEventListener(ev, (e) => { if (aim.id === e.pointerId) aim.id = null; else up(e.pointerId); });
     const fire = document.getElementById("fire");
     const fireOn = (e) => { e.preventDefault(); e.stopPropagation(); this.input.fire = true; fire.dataset.on = "1"; };
     const fireOff = (e) => { e?.preventDefault?.(); this.input.fire = false; fire.dataset.on = "0"; };
@@ -1261,8 +1294,9 @@ class DeadShift {
     const app = document.getElementById("app");
     const w = (this.rot ? parseFloat(app.style.width) : window.innerWidth) || 1, h = (this.rot ? parseFloat(app.style.height) : window.innerHeight) || 1;
     this.renderer.setSize(w, h, false);
+    this.viewW = w; this.viewH = h;
     this.camera.aspect = w / h;
-    this.camera.fov = w / h < 1 ? 58 : 48;
+    this.camera.fov = w / h < 1 ? 58 : 54;
     this.camera.updateProjectionMatrix();
   }
 }

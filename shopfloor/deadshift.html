@@ -56,11 +56,25 @@
       body.rot #bar{left:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-bottom));top:8px}
       body.rot #mini{top:62px;right:calc(8px + env(safe-area-inset-bottom))}
       body.rot #fire{right:calc(20px + env(safe-area-inset-bottom));bottom:24px}
-      body.rot #ammo{bottom:12px!important}
+      body.rot #ammo{bottom:auto!important;top:62px;left:calc(12px + env(safe-area-inset-top));transform:none}
+      @media (min-aspect-ratio: 1/1){#ammo{bottom:auto!important;top:calc(62px + env(safe-area-inset-top));left:12px;transform:none}}
       /* compact menus when sideways / landscape */
       @media (min-aspect-ratio: 1/1){ .card{padding:12px 14px} .card h1{font-size:24px} .card p{font-size:12px;margin:6px 0} .tier{padding:6px 9px} .tiers{gap:5px;margin:8px 0} .btn{padding:10px;margin-top:6px} .btnrow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px} .btnrow .btn{margin-top:0} }
       body.rot .card{padding:12px 14px} body.rot .card h1{font-size:24px} body.rot .card p{font-size:12px;margin:6px 0} body.rot .tier{padding:6px 9px} body.rot .tiers{gap:5px;margin:8px 0} body.rot .btn{padding:10px;margin-top:6px} body.rot .btnrow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px} body.rot .btnrow .btn{margin-top:0}
       body.rot .rot-hint{margin:4px 0 0!important}
+      .card p.short{display:none}
+      /* Sideways / landscape: the whole menu must fit on a phone held sideways. */
+      @media (min-aspect-ratio: 1/1){
+        .screen{place-items:safe center;padding:8px 12px}
+        .card{max-height:100%;overflow:auto;width:min(100%,760px)}
+        .card p.long{display:none} .card p.short{display:block}
+        .tiers{grid-template-columns:repeat(3,1fr)!important} .tier strong{font-size:13px} .tier em{font-size:12px}
+      }
+      body.rot .screen{place-items:safe center;padding:8px calc(10px + env(safe-area-inset-bottom)) 8px calc(10px + env(safe-area-inset-top))}
+      body.rot .card{max-height:100%;overflow:auto;width:min(100%,760px)}
+      body.rot .card p.long{display:none} body.rot .card p.short{display:block}
+      body.rot .tiers{grid-template-columns:repeat(3,1fr)!important} body.rot .tier strong{font-size:13px} body.rot .tier em{font-size:12px} body.rot .tier span{font-size:10px}
+      body.rot .card h1{font-size:22px} body.rot .card h1 span{font-size:12px}
     </style>
   </head>
   <body>
@@ -83,14 +97,15 @@
       <div class="screen" id="start">
         <div class="card">
           <h1><span>Race to safety</span>Dead Shift</h1>
-          <p>Zombies took the industrial park. Find your <b style="color:#36d06a">circuit board</b>, <b style="color:#f5c518">power cell</b> and <b style="color:#2f8cff">access chip</b>, (each glows somewhere inside a colored haze), then get to Shop A and hold the door panel for 5 seconds. Drag to move, hold FIRE (or space) to shoot where you face. You start with a pistol, so grab a real gun fast. A rival is racing you to Shop B. Stay alive: if the zombies take all three of your hearts, you lose, and if they get the rival first, you win.</p>
+          <p class="long">Zombies took the industrial park. Find your <b style="color:#36d06a">circuit board</b>, <b style="color:#f5c518">power cell</b> and <b style="color:#2f8cff">access chip</b>, (each glows somewhere inside a colored haze), then get to Shop A and hold the door panel for 5 seconds. Drag on the left side to move; touch and hold on the right side where you want to shoot (mouse: aim and hold, WASD to move). You start with a pistol, so grab a real gun fast. A rival is racing you to Shop B. Stay alive: if the zombies take all three of your hearts, you lose, and if they get the rival first, you win.</p>
+          <p class="short">Find your <b style="color:#36d06a">circuit board</b>, <b style="color:#f5c518">power cell</b> and <b style="color:#2f8cff">access chip</b> in the colored haze, then hold the Shop A panel. Left thumb moves, right thumb touches where to shoot. Stay alive.</p>
           <div class="tiers" id="tiers"></div>
           <div class="btnrow">
           <button class="btn" id="go" type="button">Start shift</button>
           <button class="btn alt" id="back" type="button">Back to the shop</button>
           <button class="btn alt" id="flip" type="button">⟲ Flip view</button>
           </div>
-          <p class="rot-hint">Turn your phone sideways to play.</p>
+          
         </div>
       </div>
       <div class="screen" id="end" hidden>
