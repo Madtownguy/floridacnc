@@ -12,35 +12,48 @@ let MATCH_SECONDS = 480;
 let DOOR_SECONDS = 5;
 let PLAYER_SPEED = 3.2;
 const BOOST = 1.45, BOOST_SECONDS = 8;
-const AGGRO = 8, GIVE_UP = 14, HIT_RADIUS = 0.9, INVULN = 2.4;
-const PISTOL_RANGE = 7, PISTOL_RATE = 1.1; // everyone starts with a pistol, unlimited ammo
+// Survival tuning: zombies are the main threat; many matches end with someone dead.
+const TUNE = {
+  aggro: 12, giveUp: 20, hitRadius: 0.95, invuln: 1.3,
+  biteStun: 0.9, crowdStun: 0.3,          // how long zombies back off after a bite
+  guardShare: 0.45, guardRadius: 22,      // share of zombies that spawn around the parts
+  startSafe: 48,                          // no zombies spawn this close to the start line
+  rivalDodge: 0.5,
+  rivalAim: 0.75, rivalReact: 0.45,       // rival hits 75% of shots and needs 0.45 s to react
+  rivalPause: 1.4,                        // rival stops to look around after each part
+};
+const AGGRO = TUNE.aggro, GIVE_UP = TUNE.giveUp, HIT_RADIUS = TUNE.hitRadius, INVULN = TUNE.invuln;
+// Everyone starts with a pistol (unlimited ammo); range/rate live in TUNE.
 // Gun pickups (cast kit v6). Ammo runs out, then you're back on the pistol.
 const WEAPONS = {
-  shotgun: { name: "Shotgun", ammo: 8, rate: 0.9, range: 6.5, pellets: 3, color: 0xffb35c, model: "guns/shotgun" },
-  mpx: { name: "MPX", ammo: 30, rate: 0.2, range: 9, pellets: 1, color: 0xffe08a, model: "guns/mpx" },
-  minigun: { name: "Minigun", ammo: 80, rate: 0.08, range: 10, pellets: 1, color: 0xfff1b0, model: "guns/minigun" },
+  shotgun: { name: "Shotgun", ammo: 10, rate: 0.75, range: 7, pellets: 4, cone: 0.42, dmg: 2, color: 0xffb35c, model: "guns/shotgun" },
+  mpx: { name: "MPX", ammo: 40, rate: 0.12, range: 10, pellets: 1, cone: 0.2, dmg: 1, color: 0xffe08a, model: "guns/mpx" },
+  minigun: { name: "Minigun", ammo: 120, rate: 0.06, range: 11, pellets: 1, cone: 0.24, dmg: 1, color: 0xfff1b0, model: "guns/minigun" },
 };
 const GUN_WEIGHTS = [["mpx", 0.4], ["shotgun", 0.4], ["minigun", 0.2]];
+const PISTOL = { name: "Pistol", rate: 0.32, range: 8, pellets: 1, cone: 0.2, dmg: 1, color: 0xffd27a };
 // Zombie types from cast kit v4. C (almost no clothes) is the fastest; B's hard hat takes two hits.
 const ZTYPES = {
-  a: { model: "zombie-a", speed: 1.0, hp: 1, share: 0.5 },
-  b: { model: "zombie-b", speed: 0.9, hp: 2, share: 0.3 },
-  c: { model: "zombie-c", speed: 1.3, hp: 1, share: 0.2 },
+  a: { model: "zombie-a", speed: 1.0, hp: 3, share: 0.5 },
+  b: { model: "zombie-b", speed: 0.9, hp: 5, share: 0.3 },   // hard hat: tough
+  c: { model: "zombie-c", speed: 1.3, hp: 2, share: 0.2 },   // fastest, fragile
 };
-const ZOMBIE_MAX_SPEED = 3.05; // always a little slower than the player (3.2)
-const POOL_PER_TYPE = 12, DRAW_RADIUS = 44;
+const ZOMBIE_MAX_SPEED = 4.0; // always a little slower than the player (4.3)
+const POOL_PER_TYPE = 20, DRAW_RADIUS = 38;
 const HIDE_GEAR = new Set(["Knight_Helmet", "Knight_Cape", "1H_Sword", "1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield"]);
 const ZOMBIE_RESPAWN = 25;
-let PICKUP_COUNT = 24; const PICKUP_RESPAWN = 30;
+let PICKUP_COUNT = 32; const PICKUP_RESPAWN = 30;
 
 // Difficulty tiers. Win a tier to unlock the next. Rewards go to Shop Floor.
+// Speeds are at the faster pace (player 4.3). The rival is always slower than you.
 const TIERS = [
-  { name: "Night Shift", sub: "70 zombies", zombies: 70, rival: 2.8, chase: 2.0, cash: 15e3, xp: 400 },
-  { name: "Graveyard Shift", sub: "95 zombies · faster rival", zombies: 95, rival: 2.95, chase: 2.15, cash: 3e4, xp: 700 },
-  { name: "Double Shift", sub: "120 zombies", zombies: 120, rival: 3.1, chase: 2.3, cash: 6e4, xp: 1100 },
-  { name: "Overtime", sub: "145 zombies · quick rival", zombies: 145, rival: 3.2, chase: 2.45, cash: 12e4, xp: 1600 },
-  { name: "Dead Shift", sub: "170 zombies · relentless", zombies: 170, rival: 3.3, chase: 2.6, cash: 24e4, xp: 2200 },
+  { name: "Night Shift", sub: "150 zombies", zombies: 150, rival: 3.3, chase: 3.0, cash: 15e3, xp: 400 },
+  { name: "Graveyard Shift", sub: "190 zombies", zombies: 190, rival: 3.5, chase: 3.2, cash: 3e4, xp: 700 },
+  { name: "Double Shift", sub: "230 zombies", zombies: 230, rival: 3.7, chase: 3.4, cash: 6e4, xp: 1100 },
+  { name: "Overtime", sub: "270 zombies", zombies: 270, rival: 3.85, chase: 3.6, cash: 12e4, xp: 1600 },
+  { name: "Dead Shift", sub: "320 zombies · relentless", zombies: 320, rival: 4.0, chase: 3.8, cash: 24e4, xp: 2200 },
 ];
+const PACE = 1.35; // everything runs faster than the map file's recommended 3.2
 const LOSS_XP = 100, DRAW_XP = 200;
 
 // Geometry comes from deadshift-map.json (the layout source of truth).
@@ -63,8 +76,8 @@ function applyMap(m) {
   RULES = m.component_rules;
   MATCH_SECONDS = m.match?.max_duration_seconds || MATCH_SECONDS;
   DOOR_SECONDS = m.match?.door_countdown_seconds || DOOR_SECONDS;
-  PLAYER_SPEED = m.match?.recommended_player_speed_units_per_second || PLAYER_SPEED;
-  PICKUP_COUNT = m.pickup_rules?.prototype_count || PICKUP_COUNT;
+  PLAYER_SPEED = (m.match?.recommended_player_speed_units_per_second || PLAYER_SPEED) * PACE;
+  PICKUP_COUNT = Math.max(PICKUP_COUNT, m.pickup_rules?.prototype_count || 0);
   solids.length = 0;
   for (const [, x0, z0, x1, z1] of BUILDINGS) solids.push({ x0, z0, x1, z1 });
   props.length = 0;
@@ -227,6 +240,13 @@ function labelTex(text, bg, fg, w = 512, h = 128) {
     g.fillText(text, w / 2, h / 2 + 2);
   });
 }
+const HAZE_RADIUS = 24; // about the size of a building
+const hazeTex = (rgb) => canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, `rgba(${rgb},0.38)`); gr.addColorStop(0.55, `rgba(${rgb},0.22)`); gr.addColorStop(0.85, `rgba(${rgb},0.08)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(${rgb},${0.03 + Math.random() * 0.05})`; g.beginPath(); g.arc(w / 2 + (Math.random() - 0.5) * w * 0.7, h / 2 + (Math.random() - 0.5) * h * 0.7, 10 + Math.random() * 30, 0, 7); g.fill(); }
+});
 const glowTex = (rgb) => canvasTex(128, 128, (g, w, h) => {
   const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
   gr.addColorStop(0, `rgba(${rgb},0.9)`); gr.addColorStop(0.35, `rgba(${rgb},0.35)`); gr.addColorStop(1, `rgba(${rgb},0)`);
@@ -238,7 +258,7 @@ class DeadShift {
   constructor() {
     this.canvas = document.getElementById("view");
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -246,7 +266,7 @@ class DeadShift {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1c1828);
     this.scene.fog = new THREE.FogExp2(0x1e1a2b, 0.0115);
-    this.camera = new THREE.PerspectiveCamera(48, 1, 1, 750);
+    this.camera = new THREE.PerspectiveCamera(48, 1, 2, 700);
     this.clock = new THREE.Clock();
     this.save = loadSave();
     this.tier = Math.min(this.save.unlocked, TIERS.length) - 1;
@@ -272,7 +292,7 @@ class DeadShift {
     moon.castShadow = true;
     moon.shadow.mapSize.set(1024, 1024);
     Object.assign(moon.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 });
-    moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.06;
+    moon.shadow.bias = -0.0012; moon.shadow.normalBias = 0.09;
     s.add(moon, moon.target);
     this.moon = moon;
 
@@ -307,6 +327,7 @@ class DeadShift {
     // Road markings: dashed centre lines on the main roads.
     const dashMat = new THREE.MeshBasicMaterial({ color: 0xd9c27a, transparent: true, opacity: 0.55, depthWrite: false });
     const dash = new THREE.PlaneGeometry(3, 0.35);
+    Object.assign(dashMat, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     const lanes = ROADS.map(([x0, z0, x1, z1]) => (x1 - x0 > z1 - z0 ? ["h", (z0 + z1) / 2, x0, x1] : ["v", (x0 + x1) / 2, z0, z1]));
     for (const [dir, at, from, to] of lanes) {
       for (let t = from + 4; t < to - 4; t += 7) {
@@ -367,7 +388,7 @@ class DeadShift {
     // Street lamps along the roads, with ground glow pools.
     const poleMat = new THREE.MeshLambertMaterial({ color: 0x23262c });
     const headMat = new THREE.MeshBasicMaterial({ color: 0xffcf7a });
-    const pool = new THREE.MeshBasicMaterial({ map: glowTex("255,190,110"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
+    const pool = new THREE.MeshBasicMaterial({ map: glowTex("255,190,110"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const poolGeo = new THREE.PlaneGeometry(14, 14);
     const lampAt = [];
     for (let x = 14; x < W; x += 34) lampAt.push([x, 220], [x, 146], [x, 76], [x, 8]);
@@ -377,7 +398,7 @@ class DeadShift {
       const [wx, wz] = toWorld(x, z);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 7, 6), poleMat); pole.position.set(wx, 3.5, wz); pole.castShadow = true; s.add(pole);
       const head = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 0.6), headMat); head.position.set(wx + 0.6, 7, wz); s.add(head);
-      const g = new THREE.Mesh(poolGeo, pool); g.rotation.x = -Math.PI / 2; g.position.set(wx + 0.6, 0.15, wz); s.add(g);
+      const g = new THREE.Mesh(poolGeo, pool); g.rotation.x = -Math.PI / 2; g.position.set(wx + 0.6, 0.24, wz); g.renderOrder = 2; s.add(g);
       this.lampSpots.push({ x: wx + 0.6, y: 6.6, z: wz });
     }
     // A few real lights that hop to the lamps nearest the player.
@@ -389,7 +410,8 @@ class DeadShift {
     this.playerLight.position.set(0, 5, 0);
     s.add(this.playerLight);
     this.playerGlow = new THREE.Mesh(new THREE.PlaneGeometry(13, 13), new THREE.MeshBasicMaterial({ map: glowTex("255,236,200"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.35 }));
-    this.playerGlow.rotation.x = -Math.PI / 2; this.playerGlow.visible = false;
+    this.playerGlow.rotation.x = -Math.PI / 2; this.playerGlow.visible = false; this.playerGlow.renderOrder = 2;
+    Object.assign(this.playerGlow.material, { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
     s.add(this.playerGlow);
 
     this.buildProps();
@@ -546,6 +568,7 @@ class DeadShift {
     const root = SkeletonUtils.clone(gltf.scene);
     root.traverse((n) => {
       if (HIDE_GEAR.has(n.name)) { n.visible = false; return; }
+      if (n.name === "Backpack") n.rotation.y += Math.PI; // kit has it on the front
       if (!n.isMesh) return;
       n.castShadow = true; n.frustumCulled = false;
       const src = Array.isArray(n.material) ? n.material : [n.material];
@@ -616,10 +639,9 @@ class DeadShift {
     else if (comp.id === "b") { core = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.1, 12), mat); core.rotation.z = Math.PI / 2; }
     else { core = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.9), mat); const lock = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.12), new THREE.MeshLambertMaterial({ color: 0x1f2a22 })); lock.position.y = 0.2; core.add(lock); }
     core.position.y = 1.2; g.add(core);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.1, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.18; g.add(ring);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, mine ? 26 : 10, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: mine ? 0.22 : 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    beam.position.y = (mine ? 26 : 10) / 2; g.add(beam);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.1, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false , polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.3; ring.renderOrder = 3; g.add(ring);
+
     g.userData.core = core;
     return g;
   }
@@ -634,8 +656,8 @@ class DeadShift {
     else if (kind === "speed") { const s = new THREE.Shape([new THREE.Vector2(0.1, 0.5), new THREE.Vector2(-0.3, -0.05), new THREE.Vector2(0, -0.05), new THREE.Vector2(-0.1, -0.5), new THREE.Vector2(0.3, 0.08), new THREE.Vector2(0, 0.08)]); core.add(new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: false }), mat)); }
     else { const b = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.26), mat); const grip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.4, 0.22), mat); grip.position.set(-0.22, -0.28, 0); const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 10), new THREE.MeshLambertMaterial({ color: 0x5fe0ff, emissive: 0x5fe0ff })); muzzle.rotation.z = Math.PI / 2; muzzle.position.x = 0.48; core.add(b, grip, muzzle); }
     core.position.y = 1.1; g.add(core);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.75, depthWrite: false }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.18; g.add(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.75, depthWrite: false , polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.3; ring.renderOrder = 3; g.add(ring);
     g.userData.core = core;
     return g;
   }
@@ -680,17 +702,40 @@ class DeadShift {
         const pos = who === "you" ? p : { x: W - p.x, z: p.z };
         const mesh = this.makeComponentMesh(c, who === "you");
         const [wx, wz] = toWorld(pos.x, pos.z); mesh.position.set(wx, 0, wz); this.scene.add(mesh);
-        this.comps.push({ ...c, owner: who, x: pos.x, z: pos.z, taken: false, mesh });
+        const comp = { ...c, owner: who, x: pos.x, z: pos.z, taken: false, mesh };
+        if (who === "you") {
+          // Haze centre is offset from the part so the circle shows the area, not the spot.
+          let hx = pos.x, hz = pos.z;
+          for (let tries = 0; tries < 20; tries++) {
+            const a = r() * Math.PI * 2, d = HAZE_RADIUS * (0.2 + r() * 0.5);
+            hx = Math.min(W - 8, Math.max(8, pos.x + Math.cos(a) * d)); hz = Math.min(H - 8, Math.max(8, pos.z + Math.sin(a) * d));
+            if (dist({ x: hx, z: hz }, pos) < HAZE_RADIUS * 0.75) break;
+          }
+          const rgb = [(c.color >> 16) & 255, (c.color >> 8) & 255, c.color & 255].join(",");
+          const haze = new THREE.Mesh(new THREE.PlaneGeometry(HAZE_RADIUS * 2, HAZE_RADIUS * 2), new THREE.MeshBasicMaterial({ map: hazeTex(rgb), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+          haze.rotation.x = -Math.PI / 2; haze.renderOrder = 2;
+          const [hwx, hwz] = toWorld(hx, hz); haze.position.set(hwx, 0.22, hwz); this.scene.add(haze);
+          Object.assign(comp, { haze, hx, hz });
+        }
+        this.comps.push(comp);
       }
     });
     // Random pickups anywhere walkable.
     this.pickups = [];
     const gunKind = () => { let x = r(); for (const [k, w] of GUN_WEIGHTS) { if ((x -= w) <= 0) return k; } return "mpx"; };
-    for (let k = 0; k < PICKUP_COUNT; k++) this.spawnPickup(k % 3 === 0 ? gunKind() : k % 3 === 1 ? "health" : "speed");
+    // Per 4 drops: 1 gun, 1 health, 2 speed (speed drops doubled).
+    for (let k = 0; k < PICKUP_COUNT; k++) this.spawnPickup(k % 4 === 0 ? gunKind() : k % 4 === 1 ? "health" : "speed");
     // Zombies.
     this.zombies = [];
     for (let k = 0; k < t.zombies; k++) {
-      const p = randomWalkable(r, [STARTS.you, STARTS.rival], 34, 1);
+      let p = randomWalkable(r, [STARTS.you, STARTS.rival], TUNE.startSafe, 1);
+      if (r() < TUNE.guardShare && this.comps.length) {
+        const c = this.comps[Math.floor(r() * this.comps.length)];
+        for (let tries = 0; tries < 30; tries++) {
+          const a = r() * Math.PI * 2, d = 5 + r() * TUNE.guardRadius, q = { x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d };
+          if (!blocked(q.x, q.z, 1) && dist(q, STARTS.you) > TUNE.startSafe && dist(q, STARTS.rival) > TUNE.startSafe) { p = q; break; }
+        }
+      }
       const roll = r(), type = roll < ZTYPES.a.share ? "a" : roll < ZTYPES.a.share + ZTYPES.b.share ? "b" : "c";
       const zt = ZTYPES[type];
       this.zombies.push({ type, hp: zt.hp, x: p.x, z: p.z, hx: p.x, hz: p.z, dir: r() * Math.PI * 2, wanderT: r() * 3, target: null, stun: 0, dead: 0, fall: 0, phase: r() * 6, speed: Math.min(ZOMBIE_MAX_SPEED, t.chase * zt.speed * (0.92 + r() * 0.16)) });
@@ -700,7 +745,7 @@ class DeadShift {
     this.toast("GO! Find your three parts.", 2.2);
   }
   clearMatch() {
-    for (const c of this.comps || []) this.scene.remove(c.mesh);
+    for (const c of this.comps || []) { this.scene.remove(c.mesh); c.haze && this.scene.remove(c.haze); }
     for (const p of this.pickups || []) this.scene.remove(p.mesh);
     for (const s of this.shots || []) this.scene.remove(s.line);
     for (const r of Object.values(this.racers || {})) { r.fig && this.scene.remove(r.fig.group); r.module && this.scene.remove(r.module); }
@@ -766,8 +811,9 @@ class DeadShift {
     r.boost = Math.max(0, r.boost - dt);
     // Components.
     for (const c of this.comps) if (!c.taken && c.owner === r.who && dist(c, r) < 2.2) {
-      c.taken = true; c.mesh.visible = false; r.have.add(c.id);
+      c.taken = true; c.mesh.visible = false; if (c.haze) c.haze.visible = false; r.have.add(c.id);
       if (r.who === "you") this.toast(`${c.name} ${r.have.size}/3${r.have.size === 3 ? " · Get to Shop A!" : ""}`, 1.8);
+      else r.pause = TUNE.rivalPause * (0.6 + Math.random() * 0.8);
       r.path = []; r.goal = null;
     }
     // Pickups.
@@ -780,24 +826,29 @@ class DeadShift {
       if (r.who === "you") this.toast(wpn ? `${wpn.name} · ${wpn.ammo} rounds` : p.kind === "health" ? "+1 heart" : "Speed boost!", 1.3);
       r.path = []; r.goal = null;
     }
-    // Auto-fire at the nearest zombie in range: picked-up gun while it has ammo, otherwise the pistol.
+    // Shooting. You fire with the fire button / space toward where you face (small aim assist).
+    // The rival fires on its own, but reacts slowly and misses some shots.
     r.fireT = Math.max(0, r.fireT - dt);
-    const wpn = r.ammo > 0 ? WEAPONS[r.weapon] : null;
-    if ((wpn || r.pistol) && r.fireT <= 0) {
-      const range = wpn ? wpn.range : PISTOL_RANGE;
-      const inRange = this.zombies.filter((z) => !z.dead && dist(z, r) < range).sort((a, b) => dist(a, r) - dist(b, r));
-      if (inRange.length) {
-        const first = inRange[0];
-        let targets = [first];
-        if (wpn?.pellets > 1) {
-          // Shotgun: also hits zombies inside a cone toward the first target.
-          const ax = first.x - r.x, az = first.z - r.z, al = Math.hypot(ax, az) || 1;
-          targets = inRange.filter((z) => { const bx = z.x - r.x, bz = z.z - r.z, bl = Math.hypot(bx, bz) || 1; return (ax * bx + az * bz) / (al * bl) > 0.82; }).slice(0, wpn.pellets);
-        }
-        for (const z of targets) this.shoot(z, r, wpn ? wpn.color : 0xffd27a);
-        if (wpn) { r.ammo -= 1; if (r.ammo <= 0) { r.weapon = null; this.holdGun(r); if (r.who === "you") this.toast("Out of ammo · pistol", 1.2); } }
-        r.fireT = wpn ? wpn.rate : PISTOL_RATE;
-        r.aimAt = first; r.aimT = 0.4;
+    const wpn = r.ammo > 0 && WEAPONS[r.weapon] ? WEAPONS[r.weapon] : PISTOL;
+    const wantFire = r.who === "you" ? this.input.fire || this.input.keys.has(" ") : true;
+    if (wantFire && r.fireT <= 0) {
+      const fx = Math.sin(r.facing), fz = -Math.cos(r.facing); // facing -> map direction
+      let targets = [];
+      if (r.who === "you") {
+        const cosCone = Math.cos(wpn.cone);
+        targets = this.zombies.filter((z) => { if (z.dead) return false; const dx = z.x - r.x, dz = z.z - r.z, d = Math.hypot(dx, dz); return d < wpn.range && d > 0.01 && (dx * fx + dz * fz) / d > cosCone; })
+          .sort((a, b) => dist(a, r) - dist(b, r)).slice(0, wpn.pellets);
+      } else {
+        const near = this.zombies.filter((z) => !z.dead && dist(z, r) < wpn.range * 0.85).sort((a, b) => dist(a, r) - dist(b, r));
+        if (near.length) { r.react = (r.react || 0) + dt; if (r.react > TUNE.rivalReact) targets = near.slice(0, wpn.pellets); } else r.react = 0;
+      }
+      if (r.who === "you" || targets.length) {
+        r.fireT = wpn.rate;
+        let hits = 0;
+        for (const z of targets) if (r.who === "you" || Math.random() < TUNE.rivalAim) { this.shoot(z, r, wpn.color, wpn.dmg); hits++; }
+        if (!hits) this.tracer(r, targets[0] ? { x: targets[0].x + (Math.random() - 0.5) * 3, z: targets[0].z + (Math.random() - 0.5) * 3 } : { x: r.x + fx * wpn.range, z: r.z + fz * wpn.range }, wpn.color);
+        if (wpn !== PISTOL) { r.ammo -= 1; if (r.ammo <= 0) { r.weapon = null; this.holdGun(r); if (r.who === "you") this.toast("Out of ammo · pistol", 1.2); } }
+        if (targets[0] && r.who !== "you") { r.aimAt = targets[0]; r.aimT = 0.4; }
       }
     }
     r.aimT = Math.max(0, (r.aimT || 0) - dt);
@@ -811,21 +862,24 @@ class DeadShift {
 
   hurt(r, z) {
     if (r.inv > 0 || this.state !== "play") return;
-    r.hp -= 1; r.inv = INVULN; r.door = 0;
+    r.hp -= 1; r.inv = TUNE.invuln; r.door = 0;
     const d = Math.max(0.01, dist(z, r));
     r.x += ((r.x - z.x) / d) * 1.6; r.z += ((r.z - z.z) / d) * 1.6; resolve(r, 0.45);
-    z.attackT = 0.6; z.stun = 2.4; z.target = null; z.x -= ((r.x - z.x) / d) * 1.5; z.z -= ((r.z - z.z) / d) * 1.5;
-    for (const o of this.zombies) if (o !== z && !o.dead && dist(o, r) < 2.5) o.stun = Math.max(o.stun, 0.8);
+    z.attackT = 0.6; z.stun = TUNE.biteStun; z.target = null; z.x -= ((r.x - z.x) / d) * 1.5; z.z -= ((r.z - z.z) / d) * 1.5;
+    for (const o of this.zombies) if (o !== z && !o.dead && dist(o, r) < 2.5) o.stun = Math.max(o.stun, TUNE.crowdStun);
     if (r.who === "you") { this.toast(r.hp > 0 ? `Bitten! ${"♥".repeat(r.hp)}` : "", 1); this.shake = 0.35; }
     if (r.hp <= 0) this.finish(r.who === "you" ? "lose" : "win", r.who === "you" ? "The zombies got you." : "The zombies got the rival.");
   }
 
-  shoot(z, by, color) {
-    z.hp -= 1;
-    const [ax, az] = toWorld(by.x, by.z), [bx, bz] = toWorld(z.x, z.z);
+  tracer(from, to, color) {
+    const [ax, az] = toWorld(from.x, from.z), [bx, bz] = toWorld(to.x, to.z);
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ax, 1.15, az), new THREE.Vector3(bx, 1.1, bz)]);
     const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1 }));
-    this.scene.add(line); this.shots.push({ line, t: 0.15 });
+    this.scene.add(line); this.shots.push({ line, t: 0.12 });
+  }
+  shoot(z, by, color, dmg = 1) {
+    z.hp -= dmg; z.flash = 0.12;
+    this.tracer(by, z, color);
     if (z.hp <= 0) { z.dead = ZOMBIE_RESPAWN; z.fall = 0; z.target = null; }
     else { z.stun = 0.5; const d = Math.max(0.01, dist(z, by)); z.x += ((z.x - by.x) / d) * 0.8; z.z += ((z.z - by.z) / d) * 0.8; }
   }
@@ -845,18 +899,18 @@ class DeadShift {
       }
       if (z.stun > 0) { z.stun -= dt; continue; }
       // Pick up / drop a target.
-      if (z.target && (dist(z, z.target) > GIVE_UP || z.target.hp <= 0)) z.target = null;
-      if (!z.target) { for (const t of racers) if (dist(z, t) < AGGRO) { z.target = t; break; } }
+      if (z.target && (dist(z, z.target) > TUNE.giveUp || z.target.hp <= 0)) z.target = null;
+      if (!z.target) { for (const t of racers) if (dist(z, t) < TUNE.aggro) { z.target = t; break; } }
       let mx = 0, mz = 0, spd;
       if (z.target) {
         const d = Math.max(0.01, dist(z, z.target));
         mx = (z.target.x - z.x) / d; mz = (z.target.z - z.z) / d; spd = z.speed;
-        if (d < HIT_RADIUS) this.hurt(z.target, z);
+        if (d < TUNE.hitRadius) this.hurt(z.target, z);
       } else {
         z.wanderT -= dt;
         if (z.wanderT <= 0) { z.wanderT = 2 + r() * 4; z.dir = dist(z, { x: z.hx, z: z.hz }) > 10 ? Math.atan2(z.hz - z.z, z.hx - z.x) : r() * Math.PI * 2; z.idle = r() < 0.35; }
         if (!z.idle) { mx = Math.cos(z.dir); mz = Math.sin(z.dir); }
-        spd = 0.6;
+        spd = 0.85;
       }
       // Separation.
       const k = key(z.x, z.z);
@@ -884,6 +938,7 @@ class DeadShift {
 
   // Rival AI: nearest missing part, then the shop. Grabs health when hurt, dodges zombies.
   rivalBrain(r, dt) {
+    if (r.pause > 0) { r.pause -= dt; this.moveRacer(r, 0, 0, dt); return; }
     let goal;
     const mine = this.comps.filter((c) => c.owner === "rival" && !c.taken);
     if (r.hp <= 1) { const h = this.pickups.filter((p) => p.active && p.kind === "health").sort((a, b) => dist(a, r) - dist(b, r))[0]; if (h && dist(h, r) < 45) goal = h; }
@@ -896,7 +951,7 @@ class DeadShift {
     let mx = 0, mz = 0;
     if (wp) { const d = Math.max(0.01, dist(wp, r)); mx = (wp.x - r.x) / d; mz = (wp.z - r.z) / d; }
     // Dodge chasing zombies.
-    const DR = this.ai?.dodgeR ?? 6, DW = this.ai?.dodgeW ?? 1.6;
+    const DR = this.ai?.dodgeR ?? 6, DW = this.ai?.dodgeW ?? 1.6 * TUNE.rivalDodge;
     const fx = mx, fz = mz; // path direction
     let sx = 0, sz = 0;
     for (const z of this.zombies) {
@@ -973,7 +1028,7 @@ class DeadShift {
       const cur = r.fig.group.rotation.y, want = r.aimT > 0 && r.aimAt ? Math.atan2(r.aimAt.x - r.x, -(r.aimAt.z - r.z)) : r.facing;
       r.fig.group.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 12);
       r.fig.group.visible = !(r.inv > 0 && Math.floor(now * 14) % 2 === 0);
-      if (r.fig.mixer) { if (r.fig.oneshot > 0) r.fig.oneshot -= dt; this.play(r.fig, this.state !== "play" ? "Idle" : r.speedNow > 5.4 ? "Running_A" : r.speedNow > 0.2 ? "Running_A" : "Idle"); r.fig.mixer.update(dt); }
+      if (r.fig.mixer) { if (r.fig.oneshot > 0) r.fig.oneshot -= dt; if (r.fig.action) r.fig.action.timeScale = r.speedNow > 0.2 ? Math.max(0.9, r.speedNow / 3.6) : 1; this.play(r.fig, this.state !== "play" ? "Idle" : r.speedNow > 5.4 ? "Running_A" : r.speedNow > 0.2 ? "Running_A" : "Idle"); r.fig.mixer.update(dt); }
     }
     // Zombies: kit models from a pool for the ones near the camera; low-poly stand-ins if models are missing.
     if (this.useZombieModels) {
@@ -998,6 +1053,8 @@ class DeadShift {
         }
         if (f.oneshot > 0) f.oneshot -= dt;
         f.mixer.update(dt);
+        const fl = z.flash > 0; if (fl) z.flash -= dt;
+        if (fl !== !!f.flashing) { f.flashing = fl; f.root.traverse((n) => { if (n.isMesh) for (const m of [].concat(n.material)) m.emissive?.setHex(fl ? 0x7a1010 : 0x000000); }); }
       }
       for (const list of Object.values(this.zPool)) for (const f of list) if (f.owner && !this.zombies.includes(f.owner)) { f.owner = null; f.group.visible = false; }
     } else {
@@ -1046,7 +1103,7 @@ class DeadShift {
     if (you) {
       const [px, pz] = toWorld(you.x, you.z);
       this.playerLight.position.set(px, 5, pz + 1.5);
-      this.playerGlow.position.set(px, 0.16, pz); this.playerGlow.visible = true;
+      this.playerGlow.position.set(px, 0.27, pz); this.playerGlow.visible = true;
     } else { this.playerLight.position.set(fx, 5, fz); this.playerGlow.visible = false; }
     // Fade buildings that sit between the camera and the player.
     if (you && this.buildingsFx) {
@@ -1076,7 +1133,8 @@ class DeadShift {
 
   // ---------------------------------------------------------------- HUD
   hudShow(on) {
-    for (const id of ["bar", "mini"]) document.getElementById(id).hidden = !on;
+    for (const id of ["bar", "mini", "fire"]) document.getElementById(id).hidden = !on;
+    if (!on) this.input.fire = false;
     if (!on) { document.getElementById("banner").hidden = true; document.getElementById("ammo").hidden = true; }
   }
   hudTick() {
@@ -1116,7 +1174,12 @@ class DeadShift {
     const c = document.getElementById("mini"), g = c.getContext("2d"), sx = 224 / W, sz = 156 / H;
     g.drawImage(this.miniBase, 0, 0);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.beginPath(); g.arc(x * sx, (H - z) * sz, r, 0, 7); g.fill(); };
-    for (const comp of this.comps) if (!comp.taken && comp.owner === "you") dot(comp.x, comp.z, "#" + comp.color.toString(16).padStart(6, "0"), 4.5);
+    for (const comp of this.comps) if (!comp.taken && comp.owner === "you" && comp.haze) {
+      const cx = comp.hx * sx, cz = (H - comp.hz) * sz, rr = HAZE_RADIUS * sx;
+      const col = "#" + comp.color.toString(16).padStart(6, "0");
+      const gr = g.createRadialGradient(cx, cz, 0, cx, cz, rr); gr.addColorStop(0, col + "aa"); gr.addColorStop(1, col + "00");
+      g.fillStyle = gr; g.beginPath(); g.arc(cx, cz, rr, 0, 7); g.fill();
+    }
     const you = this.racers.you;
     if (you.have.size === 3) dot(SHOPS.you.x, SHOPS.you.z, Math.floor(this.clock.elapsedTime * 4) % 2 ? "#3ddc84" : "#ffffff", 5);
     dot(this.racers.rival.x, this.racers.rival.z, "#b07cff", 4);
@@ -1140,10 +1203,15 @@ class DeadShift {
       this.input.x = dx / R; this.input.y = dy / R; knob.style.transform = `translate(${dx}px,${dy}px)`;
     };
     const up = (id) => { if (this.input.pointer !== id) return; this.input.pointer = null; this.input.x = this.input.y = 0; joy.hidden = true; };
-    this.canvas.addEventListener("pointerdown", (e) => { this.canvas.setPointerCapture?.(e.pointerId); down(e.clientX, e.clientY, e.pointerId); });
-    this.canvas.addEventListener("pointermove", (e) => move(e.clientX, e.clientY, e.pointerId));
+    this.canvas.addEventListener("pointerdown", (e) => { this.canvas.setPointerCapture?.(e.pointerId); down(...this.toApp(e.clientX, e.clientY), e.pointerId); });
+    this.canvas.addEventListener("pointermove", (e) => move(...this.toApp(e.clientX, e.clientY), e.pointerId));
     for (const ev of ["pointerup", "pointercancel"]) this.canvas.addEventListener(ev, (e) => up(e.pointerId));
-    window.addEventListener("keydown", (e) => this.input.keys.add(e.key.toLowerCase()));
+    const fire = document.getElementById("fire");
+    const fireOn = (e) => { e.preventDefault(); e.stopPropagation(); this.input.fire = true; fire.dataset.on = "1"; };
+    const fireOff = (e) => { e?.preventDefault?.(); this.input.fire = false; fire.dataset.on = "0"; };
+    fire.addEventListener("pointerdown", (e) => { fire.setPointerCapture?.(e.pointerId); fireOn(e); });
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) fire.addEventListener(ev, fireOff);
+    window.addEventListener("keydown", (e) => { if (e.key === " ") e.preventDefault(); this.input.keys.add(e.key.toLowerCase()); });
     window.addEventListener("keyup", (e) => this.input.keys.delete(e.key.toLowerCase()));
     window.addEventListener("blur", () => this.input.keys.clear());
   }
@@ -1165,11 +1233,33 @@ class DeadShift {
     if (!this.ready) { go.disabled = true; go.textContent = "Loading…"; }
     go.addEventListener("click", () => { if (!this.ready) return; document.getElementById("start").hidden = true; this.newMatch(); });
     document.getElementById("back").addEventListener("click", back);
+    document.getElementById("flip").addEventListener("click", () => {
+      try { localStorage.setItem("dead-shift-flip", localStorage.getItem("dead-shift-flip") === "1" ? "0" : "1"); } catch {}
+      this.resize();
+    });
     document.getElementById("end-back").addEventListener("click", back);
     document.getElementById("again").addEventListener("click", () => { document.getElementById("end").hidden = true; document.getElementById("start").hidden = false; this.clearMatch(); this.state = "menu"; this.save = loadSave(); paintTiers(); });
   }
+  // Dead Shift plays in landscape. When the screen is portrait (the iPhone app is locked to
+  // portrait), the whole game is drawn turned 90° so you hold the phone sideways.
+  layout() {
+    const app = document.getElementById("app"), sw = window.innerWidth || 1, sh = window.innerHeight || 1;
+    let flip = false; try { flip = localStorage.getItem("dead-shift-flip") === "1"; } catch {}
+    this.rot = sh > sw ? (flip ? -90 : 90) : 0;
+    document.body.classList.toggle("rot", !!this.rot);
+    if (this.rot) {
+      Object.assign(app.style, { width: sh + "px", height: sw + "px", transformOrigin: "top left", transform: this.rot === 90 ? "rotate(90deg) translateY(-100%)" : "rotate(-90deg) translateX(-100%)" });
+    } else Object.assign(app.style, { width: "", height: "", transform: "", transformOrigin: "" });
+  }
+  // Screen point -> game (layout) point.
+  toApp(x, y) {
+    const sw = window.innerWidth, sh = window.innerHeight;
+    return this.rot === 90 ? [y, sw - x] : this.rot === -90 ? [sh - y, x] : [x, y];
+  }
   resize() {
-    const w = window.innerWidth || 1, h = window.innerHeight || 1;
+    this.layout();
+    const app = document.getElementById("app");
+    const w = (this.rot ? parseFloat(app.style.width) : window.innerWidth) || 1, h = (this.rot ? parseFloat(app.style.height) : window.innerHeight) || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.fov = w / h < 1 ? 58 : 48;
@@ -1181,6 +1271,7 @@ try {
   const map = await (await fetch("./deadshift-map.json")).json();
   applyMap(map);
   window.__deadShift = new DeadShift();
+  window.__deadShiftTune = TUNE;
 } catch (err) {
   console.error(err);
   document.body.insertAdjacentHTML("beforeend", '<p style="position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800">This device could not start Dead Shift.</p>');
