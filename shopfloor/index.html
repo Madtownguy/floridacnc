@@ -3881,11 +3881,11 @@ function pgRows(i,scope){
   if(!m.owned)return rows;
   const tr=(m.tune||0)+1;
   if(tr<=PG.tuneMaxNow){const need=tuneNeed(d,tr),bon=PG.tuning[tr-1].bonus;
-    row("tune","Cycle tuning "+ROMAN[tr],`Rank ${tr} \u00b7 +${+(bon*100).toFixed(1)}% throughput \u00b7 ${Math.min(m.shipped||0,need)}/${need} parts`,tunePrice(d,tr),(m.shipped||0)>=need,`Ship ${need-(m.shipped||0)} more parts`);
-  }else rows.push({key:"tune-max",title:"Cycle tuning "+ROMAN[tr-1],sub:`+${+(tuneBonus(m)*100).toFixed(1)}% throughput`,price:0,state:"owned",why:"Max for now"});
+    row("tune","Cycle Time Optimization "+ROMAN[tr],`Rank ${tr} \u00b7 +${+(bon*100).toFixed(1)}% throughput \u00b7 ${Math.min(m.shipped||0,need)}/${need} parts`,tunePrice(d,tr),(m.shipped||0)>=need,`Ship ${need-(m.shipped||0)} more parts`);
+  }else rows.push({key:"tune-max",title:"Cycle Time Optimization "+ROMAN[tr-1],sub:`+${+(tuneBonus(m)*100).toFixed(1)}% throughput`,price:0,state:"owned",why:"Max for now"});
   const br=(m.buf||0)+1;
   if(br<=PG.bufMaxNow){const sl=PG.buffer[br-1].slots;
-    row("buf","Buffer "+ROMAN[br],`${capIn(m)} / ${capOut(m)} \u2192 ${d.inputCap+sl} / ${d.outputCap+sl}`,bufPrice(d,br),(m.tune||0)>=br,`Needs cycle tuning ${ROMAN[br]}`);
+    row("buf","Buffer "+ROMAN[br],`${capIn(m)} / ${capOut(m)} \u2192 ${d.inputCap+sl} / ${d.outputCap+sl}`,bufPrice(d,br),(m.tune||0)>=br,`Needs Cycle Time Optimization ${ROMAN[br]}`);
   }else rows.push({key:"buf-max",title:"Buffer "+ROMAN[br-1],sub:`${capIn(m)} / ${capOut(m)} slots`,price:0,state:"owned",why:"Max for now"});
   if(tr>PG.tuneMaxNow)rows.push({key:"next",title:"Next rank",sub:"Research unlocks more ranks in a later update",price:0,state:"info",why:"LOCKED"});
   rows.push({key:"payout",title:"Payout",sub:"Existing process chain",price:0,state:"payout",why:`${$o(i).toFixed(2)}\u00d7`});
