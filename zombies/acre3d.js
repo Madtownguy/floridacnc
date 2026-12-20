@@ -34,12 +34,16 @@ const ZLOOK = {
 const ALL_GEAR = ["HardHat", "Knight_Helmet", "Knight_Cape", "1H_Sword", "1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield"];
 
 // Optional real models. Missing files fall back to the stand-ins built below.
+// Towers: game levels 0/1/2 use the L1/L2/L3 models; level 3 reuses L3 with a gold ring.
 const MODEL_FILES = {
-  tower_gunner: "towers/gunner.glb", tower_cannon: "towers/cannon.glb",
-  tower_inferno: "towers/flamer.glb", tower_sniper: "towers/tesla.glb",
-  grave: "props/tombstone.glb", grave2: "props/tombstone-2.glb", grave3: "props/tombstone-3.glb",
-  building: "props/crypt.glb", deadtree: "props/dead-tree.glb", fence: "props/fence.glb",
-  gate: "props/gate.glb", lantern: "props/lantern.glb",
+  tower_gunner: "towers/gunner.glb", tower_gunner_2: "towers/gunner-l2.glb", tower_gunner_3: "towers/gunner-l3.glb",
+  tower_cannon: "towers/cannon.glb", tower_cannon_2: "towers/cannon-l2.glb", tower_cannon_3: "towers/cannon-l3.glb",
+  tower_inferno: "towers/flamer.glb", tower_inferno_2: "towers/flamer-l2.glb", tower_inferno_3: "towers/flamer-l3.glb",
+  tower_sniper: "towers/tesla.glb", tower_sniper_2: "towers/tesla-l2.glb", tower_sniper_3: "towers/tesla-l3.glb",
+  grave: "props/tombstone-cross.glb", grave2: "props/tombstone-rounded.glb", grave3: "props/tombstone-broken.glb", grave4: "props/tombstone-obelisk.glb",
+  building: "props/crypt.glb", deadtree: "props/dead-tree.glb", fence: "props/fence-section.glb", fencePost: "props/fence-corner-post.glb",
+  gate: "props/cemetery-gate.glb", lantern: "props/lantern.glb",
+  bones: "props/bone-pile.glb", openGrave: "props/open-grave.glb", crow: "props/crow.glb",
 };
 
 const hash = (n) => {
@@ -553,6 +557,7 @@ class Acre3D {
         if (skip(i)) continue;
         const cx = x0 + ((x1 - x0) * (i + 0.5)) / n, cz = z0 + ((z1 - z0) * (i + 0.5)) / n;
         const seg = new THREE.Group(); seg.position.set(cx, 0, cz); seg.rotation.y = Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2;
+        if (this.models.fence) { seg.add(this.nativeModel(this.models.fence, 2.05)); this.world.add(seg); continue; }
         mesh(new THREE.BoxGeometry(CS, 0.05, 0.05), fenceMat, 0, 1.0, 0, seg); mesh(new THREE.BoxGeometry(CS, 0.05, 0.05), fenceMat, 0, 0.25, 0, seg);
         for (let b = 0; b < 6; b++) mesh(new THREE.BoxGeometry(0.035, 1.15, 0.035), fenceMat, -CS / 2 + (b + 0.5) * (CS / 6), 0.6, 0, seg);
         mesh(new THREE.BoxGeometry(0.22, 1.35, 0.22), postMat, -CS / 2, 0.67, 0, seg);
@@ -579,7 +584,8 @@ class Acre3D {
     }
 
     // Land outside the fence: scattered props from this map's own set, fading into fog.
-    const kinds = [...new Set(map.scenery.values())].filter((k) => k !== "building") || ["rock"];
+    const kinds = [...new Set(map.scenery.values())].filter((k) => k !== "building");
+    if (map.def.id === "cemetery" && this.models.bones) kinds.push("bones", "openGrave", "grave");
     const outside = new THREE.Group(); this.world.add(outside);
     for (let i = 0; i < 70; i++) {
       const a = hash(i * 7 + 1) * Math.PI * 2, rad = 2 + hash(i * 7 + 2) * 18;
@@ -602,7 +608,7 @@ class Acre3D {
     this.lights = [];
     const lampSpots = [[1, 0], [map.cols - 2, 2], [3, map.rows - 2]].filter(([c, r]) => !map.pathCells.has(`${c},${r}`));
     for (const [c, r] of lampSpots) {
-      const lamp = this.models.lantern ? this.fitModel(this.models.lantern, 2.2, "y") : standInLantern();
+      const lamp = this.models.lantern ? this.nativeModel(this.models.lantern, 1.2) : standInLantern();
       const x = (c + 0.78) * CS - W / 2, z = (r + 0.2) * CS - H / 2;
       lamp.position.set(x, 0, z); this.world.add(lamp);
       const light = new THREE.PointLight(0xffa850, 9, 9, 1.6); light.position.set(x + 0.3, 1.9, z); this.world.add(light);
@@ -617,7 +623,7 @@ class Acre3D {
       const s0 = route.segs[0], sN = route.segs[route.segs.length - 1];
       if (s0) {
         const p = this.toWorld(s0.x0 - Math.cos(s0.angle) * map.cell * 0.55, s0.y0 - Math.sin(s0.angle) * map.cell * 0.55, new THREE.Vector3());
-        const gate = this.models.gate ? this.fitModel(this.models.gate, 3, "x") : standInGate().g;
+        const gate = this.models.gate ? this.openGate(this.nativeModel(this.models.gate, 3.2)) : standInGate().g;
         gate.position.copy(p); gate.rotation.y = -s0.angle + Math.PI / 2; this.world.add(gate);
         const light = new THREE.PointLight(0x8fd65a, 6, 8, 1.6); light.position.set(p.x, 1.2, p.z); this.world.add(light);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.glow, color: 0x9dcc6a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }));
@@ -643,13 +649,44 @@ class Acre3D {
   }
 
   propFor(kind, seed) {
-    const key = kind === "grave" ? ["grave", "grave2", "grave3"][Math.floor(hash(seed + 3) * 3)] : kind;
-    const real = this.models[key] || (kind === "grave" ? this.models.grave : null) || (kind === "tree" ? null : this.models[kind]);
-    if (real) {
-      const size = { grave: 1.0, building: 2.6, deadtree: 4, fence: 1.9 }[kind] || 1.5;
-      return this.fitModel(real, size, kind === "fence" ? "x" : "y");
+    const M2 = this.models, r = (k) => hash(seed * 7 + k);
+    if (kind === "grave" && M2.grave) {
+      // One to three stones per plot, sometimes an open grave, now and then a crow on top.
+      const g = new THREE.Group(), stones = ["grave", "grave2", "grave3", "grave4"].filter((k) => M2[k]);
+      if (r(1) < 0.18 && M2.openGrave) { const o = this.nativeModel(M2.openGrave, 1.9); g.add(o); return g; }
+      const n = 1 + Math.floor(r(2) * 2.4);
+      for (let i = 0; i < n; i++) {
+        const st = this.nativeModel(M2[stones[Math.floor(r(3 + i) * stones.length)]], 1.0, 1.35);
+        st.position.set(n === 1 ? (r(9) - 0.5) * 0.4 : (i - (n - 1) / 2) * 0.7, 0, (r(11 + i) - 0.5) * 0.5);
+        st.rotation.y = (r(13 + i) - 0.5) * 0.5; st.rotation.z = (r(15 + i) - 0.5) * 0.12;
+        g.add(st);
+      }
+      if (r(20) < 0.15 && M2.crow) { const c = this.nativeModel(M2.crow, 0.6, 1.3); c.position.set(g.children[0].position.x, 1.35, g.children[0].position.z); c.rotation.y = r(21) * 6; g.add(c); }
+      return g;
     }
+    const real = { building: M2.building, deadtree: M2.deadtree, fence: M2.fence, bones: M2.bones, openGrave: M2.openGrave }[kind];
+    if (real) return kind === "building" ? this.nativeModel(real, 1.55, 0.72) : kind === "deadtree" ? this.nativeModel(real, 2.4, 0.72) : this.nativeModel(real, kind === "fence" ? 2.0 : 1.9, 1.2);
     return standInProp(kind, seed);
+  }
+  // The pack is true metre scale: keep it, only shrink anything wider than a plot.
+  nativeModel(src, maxFoot = 1.95, k = 1) {
+    const m = src.clone(true);
+    m.traverse((n) => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+    const box = new THREE.Box3().setFromObject(m), v = box.getSize(new THREE.Vector3());
+    const s = Math.min(k, maxFoot / Math.max(0.001, v.x, v.z));
+    m.scale.setScalar(s);
+    m.position.y = -box.min.y * s;
+    const g = new THREE.Group(); g.add(m); return g;
+  }
+  // The gate model is closed; cut its iron leaves away below the arch so the dead can walk through.
+  openGate(g) {
+    this.renderer.localClippingEnabled = true;
+    const keep = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.78);
+    g.traverse((n) => {
+      if (!n.isMesh || !/gate_ironwork|gate_spear_tips|rust_patches/.test(n.name)) return;
+      n.material = n.material.clone(); n.material.clippingPlanes = [keep]; n.material.side = THREE.DoubleSide;
+    });
+    return g;
   }
   fitModel(src, size, axis = "y") {
     const m = src.clone(true);
@@ -785,15 +822,29 @@ class Acre3D {
     return o;
   }
   makeTower(type, level = 0) {
-    const real = this.models["tower_" + type];
+    const M2 = this.models, lv = Math.min(level, 2);
+    const real = M2[`tower_${type}${lv ? "_" + (lv + 1) : ""}`] || M2["tower_" + type];
     let g;
     if (real) {
-      g = this.fitModel(real, 1.7, "x");
-      g.userData.turret = g.getObjectByName("turret") || null;
-      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 1.0, 1.0); (g.userData.turret || g).add(muzzle); g.userData.muzzle = muzzle;
+      g = this.nativeModel(real, 1.95, type === "sniper" ? 1.0 : 1.25);
+      g.updateMatrixWorld(true);
+      const tur = g.getObjectByName("turret");
+      g.userData.real = true;
+      if (tur) {
+        g.userData.turret = tur; tur.userData.home = tur.position.clone();
+        // Muzzle: front centre of the turret's own bounds, in turret space.
+        const box = new THREE.Box3().setFromObject(tur), inv = tur.matrixWorld.clone().invert();
+        const front = new THREE.Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z).applyMatrix4(inv);
+        const muzzle = new THREE.Object3D(); muzzle.position.copy(front); tur.add(muzzle); g.userData.muzzle = muzzle;
+      } else {
+        const box = new THREE.Box3().setFromObject(g), muzzle = new THREE.Object3D();
+        muzzle.position.set(0, box.max.y - 0.35, 0); g.add(muzzle); g.userData.muzzle = muzzle;
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.glow, color: 0x6cc8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
+        glow.scale.setScalar(1.4); glow.position.copy(muzzle.position); g.add(glow); g.userData.glow = glow;
+      }
     } else { g = standInTower(type); g.userData.base = 1.12; }
-    // Upgrades: taller plinth tiers and brighter trim.
-    if (level > 0) {
+    // Stand-in upgrades: taller plinth tiers and brighter trim. Real models have their own levels.
+    if (level > 0 && !g.userData.real) {
       const tierMat = mat("tier", { color: 0x8a8678 });
       for (let i = 0; i < level; i++) { const t = mesh(new THREE.CylinderGeometry(0.9 + i * 0.05, 0.95 + i * 0.05, 0.08, 8), tierMat, 0, -0.04 - i * 0.08, 0, g); t.receiveShadow = true; }
       g.children.forEach((c) => { if (c.position) c.position.y += level * 0.08; });
@@ -909,7 +960,12 @@ class Acre3D {
       this.toWorld(tw.x, tw.y, g.position);
       const tur = g.userData.turret;
       const yaw = Math.atan2(Math.cos(tw.angle), Math.sin(tw.angle));
-      if (tur) { tur.rotation.y = yaw; tur.position.z = 0; const back = (tw.recoil || 0) * 0.12; tur.position.x = -Math.sin(yaw) * back; tur.position.z = -Math.cos(yaw) * back; }
+      if (tur) {
+        tur.rotation.y = yaw;
+        const back = (tw.recoil || 0) * 0.12, home = tur.userData.home;
+        tur.position.set((home?.x || 0) - Math.sin(yaw) * back, home?.y ?? tur.position.y, (home?.z || 0) - Math.cos(yaw) * back);
+      }
+      if (g.userData.glow) g.userData.glow.material.opacity = 0.55 + Math.sin(now * 8 + tw.id) * 0.2 + (tw.recoil || 0) * 0.4;
       if (g.userData.orb) { const p = 1.6 + Math.sin(now * 8 + tw.id) * 0.6 + (tw.recoil || 0) * 3; g.userData.orb.material.emissiveIntensity = p; }
       if (g.userData.halo) g.userData.halo.material.opacity = 0.4 + Math.sin(now * 4 + tw.id) * 0.15;
       const stunned = tw.stunUntil > gt, weak = tw.weakUntil > gt;
@@ -988,7 +1044,9 @@ class Acre3D {
       const a = Math.max(0, n.life / n.max);
       const p0 = this.toWorld(n.x0, n.y0, new THREE.Vector3()), p1 = this.toWorld(n.x1, n.y1, new THREE.Vector3());
       if (n.bolt) {
-        const y0 = 2.35, y1 = 0.9, seg = 7, jit = Math.floor(now * 28 + n.x0);
+        let y0 = 2.35;
+        for (const tw of t.towers) if (tw.type === "sniper" && Math.hypot(tw.x - n.x0, tw.y - n.y0) < map.cell * 0.6) { const mz = this.towerObjs.get(tw.id)?.g.userData.muzzle; if (mz) { mz.getWorldPosition(A); y0 = A.y; } }
+        const y1 = 0.9, seg = 7, jit = Math.floor(now * 28 + n.x0);
         let px = p0.x, py = y0, pz = p0.z;
         for (let i = 1; i <= seg; i++) {
           const f2 = i / seg, j = i < seg ? 0.35 : 0;

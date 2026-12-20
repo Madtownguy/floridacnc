@@ -1,1 +1,27 @@
-[]
+[
+ "props/bone-pile.glb",
+ "props/cemetery-gate.glb",
+ "props/crow.glb",
+ "props/crypt.glb",
+ "props/dead-tree.glb",
+ "props/fence-corner-post.glb",
+ "props/fence-section.glb",
+ "props/lantern.glb",
+ "props/open-grave.glb",
+ "props/tombstone-broken.glb",
+ "props/tombstone-cross.glb",
+ "props/tombstone-obelisk.glb",
+ "props/tombstone-rounded.glb",
+ "towers/cannon-l2.glb",
+ "towers/cannon-l3.glb",
+ "towers/cannon.glb",
+ "towers/flamer-l2.glb",
+ "towers/flamer-l3.glb",
+ "towers/flamer.glb",
+ "towers/gunner-l2.glb",
+ "towers/gunner-l3.glb",
+ "towers/gunner.glb",
+ "towers/tesla-l2.glb",
+ "towers/tesla-l3.glb",
+ "towers/tesla.glb"
+]
