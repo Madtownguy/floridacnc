@@ -8,9 +8,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Dead Acre" />
-    <meta name="description" content="Dead Acre is a tower defense game. Hold the bunker through fifteen waves of zombies." />
+    <meta name="description" content="Dead Acre is a 3D tower defense game. Hold the cemetery gate through 25 waves of the dead." />
     <title>Dead Acre</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101612'/%3E%3Ccircle cx='23' cy='9' r='4' fill='%23f4ecd4'/%3E%3Ccircle cx='16' cy='20' r='6.5' fill='%236a8a48'/%3E%3Ccircle cx='14' cy='19' r='1.1' fill='%23e8ff8a'/%3E%3Ccircle cx='18.2' cy='19' r='1.1' fill='%23e8ff8a'/%3E%3Cpath d='M8 27h16' stroke='%23e7d7b1' stroke-width='2'/%3E%3C/svg%3E" />
+    <script type="module" src="./acre3d.js"></script>
     <script type="module" crossorigin>(function () {
   let e = document.createElement(`link`).relList;
   if (e && e.supports && e.supports(`modulepreload`)) return;
@@ -5990,17 +5991,19 @@ function Jt(e, t) {
   };
 }
 function Yt(e) {
+  if (window.Acre3D?.ready && window.Acre3D.mapRef) { let b = Z.getBoundingClientRect(); return window.Acre3D.pick(Q, e.clientX - b.left, e.clientY - b.top); }
   let t = Z.getBoundingClientRect(),
     n = Pt(Gt, e.clientX - t.left, e.clientY - t.top);
   return he(Q.map, n.x, n.y);
 }
+window.__acreConfig = e;
 function Xt(e) {
   let t = Math.min(0.05, (e - Kt) / 1e3);
   ((Kt = e), Q.update(t), Wt.sync());
   let { w: n, h: r } = qt();
   (Ut.resize(n, r),
     (Gt = Nt(n, r, Q.map.width, Q.map.height, Jt(n, r))),
-    Ut.draw(Q, Gt),
+    (window.Acre3D?.frame(Q, Ut, n, r) || Ut.draw(Q, Gt)),
     requestAnimationFrame(Xt));
 }
 (Z.addEventListener(`pointerdown`, (e) => {
@@ -6143,7 +6146,20 @@ html,body{top:0;right:0;bottom:auto;left:0;width:100%;height:100dvh;max-height:1
 .card{height:auto;min-height:72px}
 @media (max-width:480px){.brand,.stat .k{display:none}.stat.score{display:none}.stat.lvl .k{display:inline}.card .role{display:block;letter-spacing:0;text-transform:none;font-size:9px;line-height:1.1;white-space:normal}h1{font-size:40px}}
 </style>
-  </head>
+  
+<style id="acre3d-layout">
+/* 3D board: the scene fills the screen behind the bars; the tip floats over the board. */
+#dock{position:relative}
+#dock #hint{position:fixed!important;left:12px!important;right:12px!important;width:auto!important;max-width:none!important;top:calc(env(safe-area-inset-top) + 72px)!important;bottom:auto!important;z-index:5;padding:6px 6px 6px 12px!important;border-radius:12px!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);background:#080c0ad0!important}
+#dock #hint p{font-size:13px!important;line-height:1.25}
+#dock #hint #hint-ok{min-height:34px!important;padding:4px 12px!important;font-size:13px!important}
+/* While a build is being previewed, its panel takes the Send wave slot instead of pushing the board up. */
+#dock:has(#place:not([hidden])) #call,#dock:has(#place:not([hidden])) #call-ahead{display:none!important}
+#dock #place{padding-top:6px!important;padding-bottom:6px!important}
+#topbar .bar{background:linear-gradient(#070b09f0,#070b09c0)}
+#dock{background:linear-gradient(#070b0900,#070b09e6 22px)}
+</style>
+</head>
   <body>
     <div id="app">
       <canvas id="view" aria-label="Battlefield"></canvas>
