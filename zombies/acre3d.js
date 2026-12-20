@@ -196,6 +196,15 @@ function standInProp(kind, seed) {
       mesh(new THREE.BoxGeometry(0.08, 0.4, 0.08), stone, 0, 2.45, 0, g); mesh(new THREE.BoxGeometry(0.28, 0.08, 0.08), stone, 0, 2.5, 0, g);
       break;
     }
+    case "house": {
+      const wall = mat("houseWall" + (seed % 3), { color: [0x7a6a58, 0x5e6a70, 0x6e5a4e][seed % 3] }), roof = mat("houseRoof", { color: 0x3a3632 });
+      mesh(new THREE.BoxGeometry(1.6, 1.3, 1.4), wall, 0, 0.65, 0, g);
+      mesh(new THREE.BoxGeometry(1.75, 0.14, 1.55), roof, 0, 1.37, 0, g);
+      mesh(new THREE.BoxGeometry(0.4, 0.7, 0.05), woodDark, -0.3, 0.35, 0.71, g);
+      const win = new THREE.MeshStandardMaterial({ color: 0x2a2418, emissive: 0xffb050, emissiveIntensity: hash(seed) > 0.5 ? 0.8 : 0 });
+      mesh(new THREE.BoxGeometry(0.4, 0.32, 0.05), win, 0.35, 0.8, 0.71, g).castShadow = false;
+      break;
+    }
     case "crate": {
       const s = 0.8 + r(1) * 0.3;
       mesh(new THREE.BoxGeometry(s, s, s), wood, 0, s / 2, 0, g).rotation.y = r(2);
@@ -510,8 +519,8 @@ class Acre3D {
 
     // Path tiles with curbs on the outer edges.
     const pTex = noiseTexture(th.path || "#6a5438", [[th.pathInner || "#8a7050", 180, 2, 10, 0.45], [th.pathEdge || "#2a2118", 160, 1, 6, 0.4], ["#000000", 40, 8, 24, 0.12]], 256, 1, 3);
-    const pathMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.95, color: asphalt ? 0x9aa0a6 : 0xffffff });
-    const curbMat = mat("curb" + (asphalt ? "A" : "D"), { color: asphalt ? 0x6a6e70 : 0x4a3424 });
+    const pathMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.95, color: asphalt ? 0x6a6660 : 0xffffff });
+    const curbMat = mat("curb" + (asphalt ? "A" : "D"), { color: asphalt ? 0x3e403e : 0x4a3424 });
     const tileGeo = new THREE.BoxGeometry(CS, 0.1, CS);
     const cells = [...map.pathCells];
     const tiles = new THREE.InstancedMesh(tileGeo, pathMat, cells.length);
@@ -644,7 +653,7 @@ class Acre3D {
       s.rotation.x = -Math.PI / 2; s.position.set((hash(i * 5) - 0.5) * W * 1.4, 0.6 + hash(i * 3) * 0.6, (hash(i * 9) - 0.5) * H * 1.2);
       s.renderOrder = 4; this.world.add(s); this.mist.push(s);
     }
-    this.fit = null;
+    this.fit = null; this.rectKey = null; // new board: frame it again even if the screen didn't change
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -664,6 +673,7 @@ class Acre3D {
       if (r(20) < 0.15 && M2.crow) { const c = this.nativeModel(M2.crow, 0.6, 1.3); c.position.set(g.children[0].position.x, 1.35, g.children[0].position.z); c.rotation.y = r(21) * 6; g.add(c); }
       return g;
     }
+    if (kind === "building" && this.mapId !== "cemetery") return standInProp("house", seed);
     const real = { building: M2.building, deadtree: M2.deadtree, fence: M2.fence, bones: M2.bones, openGrave: M2.openGrave }[kind];
     if (real) return kind === "building" ? this.nativeModel(real, 1.55, 0.72) : kind === "deadtree" ? this.nativeModel(real, 2.4, 0.72) : this.nativeModel(real, kind === "fence" ? 2.0 : 1.9, 1.2);
     return standInProp(kind, seed);
