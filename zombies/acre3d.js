@@ -43,8 +43,10 @@ const MODEL_FILES = {
   grave: "props/tombstone-cross.glb", grave2: "props/tombstone-rounded.glb", grave3: "props/tombstone-broken.glb", grave4: "props/tombstone-obelisk.glb",
   building: "props/crypt.glb", deadtree: "props/dead-tree.glb", fence: "props/fence-section.glb", fencePost: "props/fence-corner-post.glb",
   gate: "props/cemetery-gate.glb", lantern: "props/lantern.glb",
-  bones: "props/bone-pile.glb", openGrave: "props/open-grave.glb", crow: "props/crow.glb",
+  bones: "props/bone-pile.glb", openGrave: "props/open-grave.glb", crow: "props/crow.glb", dirtPath: "props/dirt-path.glb",
 };
+// Every map uses the graveyard set: other maps' scenery kinds map onto graveyard pieces.
+const GRAVEYARD = { crate: "grave", hay: "grave", barrel: "bones", tent: "openGrave", car: "building", pump: "building", silo: "building", tree: "deadtree" };
 
 const hash = (n) => {
   let t = Math.imul(n | 0, 2246822507);
@@ -378,6 +380,92 @@ class Pool {
   end() { for (let i = this.n; i < this.items.length; i++) this.items[i].visible = false; }
 }
 
+
+// ------------------------------------------------------------ sound
+// The game's own sound engine (synth tones) is kept; this makes it louder and
+// punchier, adds zombie groans, and asks iOS to play game audio even when the
+// ring/silent switch is on silent.
+function upgradeAudio(a) {
+  if (a.__acre) return;
+  a.__acre = true;
+  const ensure = a.ensure.bind(a);
+  a.ensure = function () {
+    const fresh = !this.ctx, ctx = ensure();
+    if (ctx && fresh && this.master) {
+      try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+      this.master.disconnect();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+      const boost = ctx.createGain(); boost.gain.value = 2.6;
+      this.master.connect(comp); comp.connect(boost); boost.connect(ctx.destination);
+    }
+    return ctx;
+  };
+  const env = (ctx, t, peak, attack, decay) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay); return g; };
+  const noiseHit = (self, { dur, peak, type = "lowpass", f0, f1 = f0, q = 0.8, pan = 0, at = 0 }) => {
+    const ctx = self.ctx; if (!ctx || !self.master || self.muted) return;
+    const t = ctx.currentTime + at, src = ctx.createBufferSource(); src.buffer = self.noise; src.loop = true;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+    const g = env(ctx, t, peak, 0.004, dur), p = ctx.createStereoPanner(); p.pan.value = pan;
+    src.connect(f); f.connect(g); g.connect(p); p.connect(self.master); src.start(t); src.stop(t + dur + 0.05);
+  };
+  const osc = (self, { type, f0, f1, dur, peak, pan = 0, at = 0, attack = 0.005 }) => {
+    const ctx = self.ctx; if (!ctx || !self.master || self.muted) return null;
+    const t = ctx.currentTime + at, o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = env(ctx, t, peak, attack, dur), p = ctx.createStereoPanner(); p.pan.value = pan;
+    o.connect(g); g.connect(p); p.connect(self.master); o.start(t); o.stop(t + attack + dur + 0.05);
+    return o;
+  };
+  a.pan = 0;
+  a.shoot = function () {
+    const n = this.now();
+    if (n - this.shotWindow > 0.07) { this.shotWindow = n; this.shots = 0; }
+    if (++this.shots > 3) return;
+    noiseHit(this, { dur: 0.05, peak: 0.5, type: "highpass", f0: 2400, q: 0.5, pan: this.pan });
+    noiseHit(this, { dur: 0.12, peak: 0.45, f0: 1400, f1: 300, pan: this.pan });
+    osc(this, { type: "sine", f0: 160, f1: 60, dur: 0.08, peak: 0.35, pan: this.pan });
+  };
+  a.cannon = function () {
+    noiseHit(this, { dur: 0.55, peak: 0.8, f0: 900, f1: 80, pan: this.pan });
+    osc(this, { type: "sine", f0: 120, f1: 32, dur: 0.5, peak: 0.7, pan: this.pan });
+    noiseHit(this, { dur: 0.3, peak: 0.25, type: "bandpass", f0: 400, f1: 150, q: 1.5, pan: -this.pan, at: 0.12 });
+  };
+  a.sniper = function () {
+    // Tesla zap: buzzy saw with a wobbling pitch plus a crackle.
+    const o = osc(this, { type: "sawtooth", f0: 1600, f1: 220, dur: 0.22, peak: 0.22, pan: this.pan });
+    if (o) { const ctx = this.ctx, l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 55; lg.gain.value = 600; l.connect(lg); lg.connect(o.frequency); l.start(); l.stop(ctx.currentTime + 0.3); }
+    noiseHit(this, { dur: 0.16, peak: 0.35, type: "highpass", f0: 3500, q: 0.7, pan: this.pan });
+  };
+  a.flame = function () {
+    const n = this.now(); if (n - this.lastFlame < 0.22) return; this.lastFlame = n;
+    noiseHit(this, { dur: 0.32, peak: 0.32, type: "bandpass", f0: 700, f1: 1500, q: 0.7, pan: this.pan });
+    noiseHit(this, { dur: 0.3, peak: 0.18, f0: 300, pan: this.pan });
+  };
+  a.death = function (big = false) {
+    const n = this.now(); if (!big && n - this.lastDeath < 0.07) return; this.lastDeath = n;
+    // wet splat and a short dying moan
+    noiseHit(this, { dur: big ? 0.35 : 0.16, peak: big ? 0.6 : 0.4, f0: big ? 700 : 1300, f1: 120, pan: this.pan });
+    osc(this, { type: "sawtooth", f0: big ? 120 : 190, f1: big ? 45 : 80, dur: big ? 0.6 : 0.3, peak: big ? 0.18 : 0.1, pan: this.pan, attack: 0.03 });
+  };
+  a.groan = function (size = 1, pan = 0) {
+    // Low throat groan: a detuned saw pushed through a vowel-like band filter.
+    const ctx = this.ctx; if (!ctx || !this.master || this.muted) return;
+    const t = ctx.currentTime, dur = 0.7 + Math.random() * 0.7, base = (95 + Math.random() * 40) / Math.sqrt(size);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * Math.min(1.6, size), t + 0.18); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 3; f.frequency.setValueAtTime(500, t); f.frequency.linearRampToValueAtTime(320 + Math.random() * 300, t + dur);
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    for (const d of [0, 7]) {
+      const o = ctx.createOscillator(); o.type = "sawtooth"; o.detune.value = d;
+      o.frequency.setValueAtTime(base * 1.15, t); o.frequency.exponentialRampToValueAtTime(base * 0.8, t + dur);
+      const v = ctx.createOscillator(), vg = ctx.createGain(); v.frequency.value = 5 + Math.random() * 3; vg.gain.value = base * 0.06; v.connect(vg); vg.connect(o.frequency);
+      o.connect(f); v.start(t); o.start(t); o.stop(t + dur + 0.05); v.stop(t + dur + 0.05);
+    }
+    f.connect(g); g.connect(p); p.connect(this.master);
+  };
+}
+
 // ------------------------------------------------------------ renderer
 class Acre3D {
   constructor() {
@@ -517,34 +605,78 @@ class Acre3D {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ map: gTex, roughness: 1, color: 0xe0ecd8 }));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; this.world.add(ground);
 
-    // Path tiles with curbs on the outer edges.
-    const pTex = noiseTexture(th.path || "#6a5438", [[th.pathInner || "#8a7050", 180, 2, 10, 0.45], [th.pathEdge || "#2a2118", 160, 1, 6, 0.4], ["#000000", 40, 8, 24, 0.12]], 256, 1, 3);
-    const pathMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.95, color: asphalt ? 0x6a6660 : 0xffffff });
-    const curbMat = mat("curb" + (asphalt ? "A" : "D"), { color: asphalt ? 0x3e403e : 0x4a3424 });
+    // Road: the dirt-path model on straight stretches (it runs along Z with stone edges),
+    // flat dirt tiles with stone curbs on corners and joins. Instanced, so it's cheap.
+    const piece = this.models.dirtPath;
+    const pieceMats = {};
+    piece?.traverse((n) => { if (n.isMesh) pieceMats[n.material.name] = n.material; });
+    const hex = (m, d) => (m ? "#" + m.color.getHexString() : d);
+    const dirtC = piece ? hex(pieceMats.dirt_light, "#7a5e40") : th.path || "#6a5438";
+    const pTex = noiseTexture(dirtC, [[hex(pieceMats.dirt, th.pathInner || "#8a7050"), 220, 3, 14, 0.5], [hex(pieceMats.dirt_dark, th.pathEdge || "#2a2118"), 90, 1, 5, 0.35]], 256, 1, 3);
+    const pathMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.95, color: piece ? 0xffffff : asphalt ? 0x6a6660 : 0xffffff });
+    const curbMat = piece ? (pieceMats.stone_dark || mat("curbD", { color: 0x4a4a46 })) : mat("curb" + (asphalt ? "A" : "D"), { color: asphalt ? 0x3e403e : 0x4a3424 });
     const tileGeo = new THREE.BoxGeometry(CS, 0.1, CS);
-    const cells = [...map.pathCells];
-    const tiles = new THREE.InstancedMesh(tileGeo, pathMat, cells.length);
-    tiles.receiveShadow = true;
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1);
-    const curbs = [];
-    cells.forEach((key, i) => {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+    // Where each route leaves the board, the road carries on outward.
+    const exits = new Map();
+    for (const route of map.routes) for (const [a, b] of [[route.cells[0], route.cells[1]], [route.cells[route.cells.length - 1], route.cells[route.cells.length - 2]]]) if (a && b) exits.set(`${a.c},${a.r}`, [a.c - b.c, a.r - b.r]);
+    const isPath = (c, r, fc, fr) => map.pathCells.has(`${c},${r}`) || (exits.get(`${fc},${fr}`)?.join() === `${c - fc},${r - fr}`);
+    const straights = [], flats = [], curbs = [];
+    for (const key of map.pathCells) {
       const [c, r] = key.split(",").map(Number);
       const x = (c + 0.5) * CS - W / 2, z = (r + 0.5) * CS - H / 2;
-      m4.compose(new THREE.Vector3(x, 0.0, z), q, sc); tiles.setMatrixAt(i, m4);
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nc = c + dc, nr = r + dr;
-        if (map.pathCells.has(`${nc},${nr}`)) continue;
-        if (nc < 0 || nr < 0 || nc >= map.cols || nr >= map.rows) continue; // open at the board edge
-        curbs.push([x + dc * CS * 0.47, z + dr * CS * 0.47, dc !== 0]);
+      const L = isPath(c - 1, r, c, r), R = isPath(c + 1, r, c, r), U = isPath(c, r - 1, c, r), D = isPath(c, r + 1, c, r);
+      if (piece && U && D && !L && !R) straights.push([x, z, 0]);
+      else if (piece && L && R && !U && !D) straights.push([x, z, Math.PI / 2]);
+      else {
+        flats.push([x, z]);
+        for (const [dc, dr, ok] of [[1, 0, R], [-1, 0, L], [0, 1, D], [0, -1, U]]) if (!ok) curbs.push([x + dc * CS * 0.46, z + dr * CS * 0.46, dc !== 0]);
       }
-    });
-    tiles.instanceMatrix.needsUpdate = true;
-    this.world.add(tiles);
-    const curbGeo = new THREE.BoxGeometry(0.18, 0.22, CS * 1.02);
-    const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, Math.max(1, curbs.length));
-    curbs.forEach(([x, z, vert], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), vert ? 0 : Math.PI / 2); m4.compose(new THREE.Vector3(x, 0.1, z), q, sc); curbMesh.setMatrixAt(i, m4); });
-    curbMesh.castShadow = true; curbMesh.receiveShadow = true;
-    this.world.add(curbMesh);
+    }
+    for (const [key, [dc, dr]] of exits) {
+      const [c, r] = key.split(",").map(Number);
+      for (let k = 1; k <= 6; k++) {
+        const x = (c + dc * k + 0.5) * CS - W / 2, z = (r + dr * k + 0.5) * CS - H / 2;
+        if (piece) straights.push([x, z, dc ? Math.PI / 2 : 0]); else flats.push([x, z]);
+      }
+    }
+    if (flats.length) {
+      const tiles = new THREE.InstancedMesh(tileGeo, pathMat, flats.length);
+      flats.forEach(([x, z], i) => { m4.compose(new THREE.Vector3(x, 0, z), q.identity(), sc.set(1, 1, 1)); tiles.setMatrixAt(i, m4); });
+      tiles.receiveShadow = true; this.world.add(tiles);
+    }
+    if (piece && straights.length) {
+      piece.updateMatrixWorld(true);
+      piece.traverse((n) => {
+        if (!n.isMesh || n.name === "dark_patches") return; // the big dark blobs read as spots when tiled
+        const inst = new THREE.InstancedMesh(n.geometry, n.material, straights.length);
+        straights.forEach(([x, z, rot], i) => {
+          // 1.6 m wide piece stretched to the 2 m cell, slightly overlapping end to end
+          m4.compose(new THREE.Vector3(x, 0.0, z), q.setFromAxisAngle(Y, rot + (hash(i * 17 + x) > 0.5 ? Math.PI : 0)), sc.set(CS / 1.6, 1, CS / 1.96)).multiply(n.matrixWorld);
+          inst.setMatrixAt(i, m4);
+        });
+        inst.receiveShadow = true; inst.castShadow = /edge_stones|pebbles/.test(n.name);
+        this.world.add(inst);
+      });
+    }
+    if (curbs.length && piece) {
+      // Corner edges: a row of small stones like the path model's own edging.
+      const stoneMat = pieceMats.stone || pieceMats.stone_dark || curbMat, per = 7;
+      const stones = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.11, 0), stoneMat, curbs.length * per);
+      let k = 0;
+      for (const [x, z, vert] of curbs) for (let i = 0; i < per; i++) {
+        const o = (i / (per - 1) - 0.5) * CS * 0.92, h = hash(k * 13 + 5);
+        m4.compose(new THREE.Vector3(vert ? x : x + o, 0.06, vert ? z + o : z), q.setFromEuler(new THREE.Euler(h * 3, h * 7, 0)), sc.set(0.8 + h * 0.6, 0.6 + h * 0.3, 0.8 + h * 0.5));
+        stones.setMatrixAt(k++, m4);
+      }
+      stones.castShadow = true; stones.receiveShadow = true; this.world.add(stones);
+    } else if (curbs.length) {
+      const curbGeo = new THREE.BoxGeometry(0.2, piece ? 0.14 : 0.22, CS * 1.02);
+      const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbs.length);
+      curbs.forEach(([x, z, vert], i) => { q.setFromAxisAngle(Y, vert ? 0 : Math.PI / 2); m4.compose(new THREE.Vector3(x, 0.07, z), q, sc.set(1, 1, 1)); curbMesh.setMatrixAt(i, m4); });
+      curbMesh.castShadow = true; curbMesh.receiveShadow = true;
+      this.world.add(curbMesh);
+    }
 
     // Board props: one per scenery cell; cleared cells hide theirs.
     this.props = new Map();
@@ -580,21 +712,9 @@ class Acre3D {
     edge(-W / 2 - m, -H / 2 - m, -W / 2 - m, H / 2 + m, (i) => pc(0, i));
     edge(W / 2 + m, -H / 2 - m, W / 2 + m, H / 2 + m, (i) => pc(map.cols - 1, i));
 
-    // Path leading in and out of the board.
-    for (const route of map.routes) {
-      for (const [a, b] of [[route.cells[0], route.cells[1]], [route.cells[route.cells.length - 1], route.cells[route.cells.length - 2]]]) {
-        if (!a || !b) continue;
-        const dc = a.c - b.c, dr = a.r - b.r;
-        for (let k = 1; k <= 6; k++) {
-          const tile = new THREE.Mesh(tileGeo, pathMat);
-          tile.position.set((a.c + dc * k + 0.5) * CS - W / 2, 0, (a.r + dr * k + 0.5) * CS - H / 2); tile.receiveShadow = true; this.world.add(tile);
-        }
-      }
-    }
-
     // Land outside the fence: scattered props from this map's own set, fading into fog.
     const kinds = [...new Set(map.scenery.values())].filter((k) => k !== "building");
-    if (map.def.id === "cemetery" && this.models.bones) kinds.push("bones", "openGrave", "grave");
+    if (this.models.bones) kinds.push("bones", "openGrave", "grave", "grave");
     const outside = new THREE.Group(); this.world.add(outside);
     for (let i = 0; i < 70; i++) {
       const a = hash(i * 7 + 1) * Math.PI * 2, rad = 2 + hash(i * 7 + 2) * 18;
@@ -609,7 +729,7 @@ class Acre3D {
         if (Math.abs(z - rz) < 2.2 && Math.abs(x - rx) < 14 && (cell.c === 0 || cell.c === map.cols - 1)) onRoad = true;
       }
       if (onRoad) continue;
-      const kind = i % 4 === 0 ? (map.def.id === "cemetery" ? "deadtree" : "tree") : kinds[i % kinds.length] || "rock";
+      const kind = i % 4 === 0 ? (this.models.deadtree ? "deadtree" : "tree") : kinds[i % kinds.length] || "rock";
       const p = this.propFor(kind, 900 + i); p.position.set(x, 0, z); p.rotation.y = hash(i) * 6; outside.add(p);
     }
 
@@ -659,6 +779,7 @@ class Acre3D {
 
   propFor(kind, seed) {
     const M2 = this.models, r = (k) => hash(seed * 7 + k);
+    if (M2.grave && GRAVEYARD[kind]) kind = GRAVEYARD[kind];
     if (kind === "grave" && M2.grave) {
       // One to three stones per plot, sometimes an open grave, now and then a crow on top.
       const g = new THREE.Group(), stones = ["grave", "grave2", "grave3", "grave4"].filter((k) => M2[k]);
@@ -673,7 +794,6 @@ class Acre3D {
       if (r(20) < 0.15 && M2.crow) { const c = this.nativeModel(M2.crow, 0.6, 1.3); c.position.set(g.children[0].position.x, 1.35, g.children[0].position.z); c.rotation.y = r(21) * 6; g.add(c); }
       return g;
     }
-    if (kind === "building" && this.mapId !== "cemetery") return standInProp("house", seed);
     const real = { building: M2.building, deadtree: M2.deadtree, fence: M2.fence, bones: M2.bones, openGrave: M2.openGrave }[kind];
     if (real) return kind === "building" ? this.nativeModel(real, 1.55, 0.72) : kind === "deadtree" ? this.nativeModel(real, 2.4, 0.72) : this.nativeModel(real, kind === "fence" ? 2.0 : 1.9, 1.2);
     return standInProp(kind, seed);
@@ -875,9 +995,12 @@ class Acre3D {
   frame(t, ut, W, H) {
     if (!this.ready || !t.map) return false;
     this.game = t;
+    const au = window.__acreAudio;
+    if (au) upgradeAudio(au);
     const r = this.renderer;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (this.W !== W || this.H !== H || this.dpr !== dpr) { r.setPixelRatio(dpr); r.setSize(W, H, false); this.W = W; this.H = H; this.dpr = dpr; this.fit = null; }
+    if (t.phase === "menu" && window.__acreThumbs?.length) this.drawThumbs(t, W, H);
     if (t.map !== this.mapRef) this.buildMap(t);
 
     // Camera framing (eased so panels opening below don't snap the board).
@@ -1025,6 +1148,15 @@ class Acre3D {
     }
     for (const z of [...this.figs.keys()]) if (!seen.has(z)) this.releaseFig(z);
 
+    // Zombie groans now and then, panned to where the zombie is.
+    if (au?.ctx && t.phase === "live" && !t.paused && gt > (this.nextGroan || 0)) {
+      const alive = t.zombies.filter((z) => z.alive);
+      this.nextGroan = gt + (alive.length ? Math.max(0.6, 3.2 - alive.length * 0.12) * (0.6 + Math.random() * 0.8) : 1);
+      if (alive.length) { const z = alive[Math.floor(Math.random() * alive.length)], look = ZLOOK[z.type] || ZLOOK.bonehead; au.groan(look.s * (look.w || 1), Math.max(-0.8, Math.min(0.8, (z.x / this.mapW) * 2 - 1))); }
+    }
+    // Tower sounds pan toward the last tower that fired.
+    if (au) for (const tw of t.towers) if ((tw.recoil || 0) > 0.9) au.pan = Math.max(-0.7, Math.min(0.7, (tw.x / this.mapW) * 2 - 1));
+
     // Projectiles.
     this.shots.begin(); this.shells.begin();
     for (const p of t.projectiles) {
@@ -1103,6 +1235,51 @@ class Acre3D {
     r.render(this.scene, cam);
     this.drawOverlay(t, ut, W, H, cfg);
     return true;
+  }
+
+  // Map card pictures: a 3D shot of each board from the side, drawn from the main
+  // canvas straight after rendering it into a corner. Cached per map.
+  drawThumbs(t, W, H) {
+    this.thumbCache ||= new Map();
+    const q = window.__acreThumbs;
+    for (let i = q.length - 1; i >= 0; i--) {
+      const [map, canvas] = q[i], img = this.thumbCache.get(map.def.id);
+      if (img) { canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height); q.splice(i, 1); }
+    }
+    if (!q.length) return;
+    const [map, canvas] = q.pop();
+    const keep = this.mapRef;
+    this.buildMap({ map });
+    this.dyn.visible = false;
+    const tw = 330, th = 180, r = this.renderer, dpr = this.dpr || 1;
+    const cam = new THREE.PerspectiveCamera(30, tw / th, 1, 300);
+    const dir = new THREE.Vector3(Math.cos(0.95), Math.sin(0.95), 0.18).normalize();
+    const bw = this.boardW / 2 + 0.4, bh = this.boardH / 2 + 0.4;
+    const corners = [[-bw, 0, -bh], [bw, 0, -bh], [-bw, 0, bh], [bw, 0, bh], [-bw, 1, -bh], [bw, 1, bh]].map((c) => new THREE.Vector3(...c));
+    let d = 50;
+    for (let k = 0; k < 6; k++) {
+      cam.position.copy(dir).multiplyScalar(d); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+      let x0 = 1, x1 = -1, y0 = 1, y1 = -1;
+      for (const c of corners) { const v = c.clone().project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      d *= Math.max((x1 - x0) / 1.9, (y1 - y0) / 1.9);
+    }
+    cam.position.copy(dir).multiplyScalar(d); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+    const fog = this.scene.fog, fn = fog.near, ff = fog.far; fog.near = d - 2; fog.far = d + 30;
+    r.shadowMap.needsUpdate = true;
+    const vw = tw, vh = th;
+    r.setViewport(0, 0, vw, vh); r.setScissor(0, 0, vw, vh); r.setScissorTest(true);
+    const ex = r.toneMappingExposure; r.toneMappingExposure = ex * 1.35; // small pictures read better a little brighter
+    r.render(this.scene, cam);
+    r.toneMappingExposure = ex;
+    const img = document.createElement("canvas"); img.width = Math.round(vw * dpr); img.height = Math.round(vh * dpr);
+    img.getContext("2d").drawImage(r.domElement, 0, r.domElement.height - img.height, img.width, img.height, 0, 0, img.width, img.height);
+    r.setScissorTest(false); r.setViewport(0, 0, W, H);
+    fog.near = fn; fog.far = ff;
+    this.thumbCache.set(map.def.id, img);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    this.dyn.visible = true;
+    this.mapRef = null; // rebuild the real board on the next step
+    if (keep && keep !== map) this.buildMap({ map: keep });
   }
 
   project(x, y, h) {
