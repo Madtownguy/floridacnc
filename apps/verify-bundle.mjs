@@ -1,6 +1,6 @@
 // Fail if an iOS bundle would load the live site, or if the website copies changed.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -74,6 +74,12 @@ if (key === "pastries") {
   if (remote.length) fail(`pastries bundle loads a remote address: ${remote.slice(0, 5).join(", ")}`);
 } else if (!html.includes(`mailto:${support.email}`)) {
   fail("support mailto link was not added to the app copy");
+}
+
+if (key === "deadacre") {
+  for (const f of ["acre3d.js", "vendor/three.module.min.js", "models/zombie-a.glb", "models/available.json"]) {
+    if (!existsSync(join(project, "www", f))) fail(`Dead Acre 3D file missing from the app: ${f}`);
+  }
 }
 
 if (key === "shopfloor") {
