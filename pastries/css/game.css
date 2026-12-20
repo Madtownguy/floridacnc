@@ -854,3 +854,29 @@ input, .name-field {
     transition: none !important;
   }
 }
+
+/* pastries-order-scene-fit: keep the whole customer and the whole order visible on phones */
+.actors { top: 8px; bottom: 15%; align-items: stretch; }
+.customer { flex: 0 0 auto; height: 100%; max-height: none; max-width: 34%; align-self: flex-end; }
+.customer svg { height: 100%; width: auto; max-width: 100%; }
+.bubble { align-self: center; max-height: 100%; overflow: hidden; margin-bottom: 0; padding: 6px 8px; }
+.bubble p { font-size: 0.95rem; line-height: 1.12; }
+.bubble .order-art svg { width: 58px; height: 58px; }
+.bubble .order-art.has-drink { flex-direction: column; gap: 0; }
+.bubble .order-art.has-drink svg { width: 44px; height: 44px; }
+@media (orientation: portrait) {
+  .scene { height: 172px; min-height: 150px; max-height: 190px; }
+}
+@media (max-height: 740px) and (orientation: portrait) {
+  .scene { height: 150px; min-height: 140px; max-height: 150px; }
+  .bubble p { font-size: 0.86rem; }
+}
+.bubble { gap: 8px; }
+.bubble .order-art { max-width: 34%; justify-content: center; }
+.bubble p.long { font-size: 0.84rem; }
+.bubble p.longer { font-size: 0.74rem; }
+.bubble small { font-size: 0.78rem; }
+/* Serve / Clear / Shop always visible at the bottom of the play screen */
+.screen.play .serve-row { position: sticky; bottom: 0; z-index: 5; padding: 6px 0 4px; background: #fff6ee; box-shadow: 0 -6px 10px rgba(255, 246, 238, 0.95); }
+/* the second coin pill is this season's earnings */
+.season-earned .money b::before { content: "+"; }

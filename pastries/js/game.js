@@ -1894,7 +1894,7 @@ function renderHome() {
     ${primary}
     <div class="btn-row">${textBtn("kitchen", "Kitchen", "btn-kitchen")}</div>
     ${homeCounter()}
-    <p class="fine">Each Selling Season is ${esc(formatDuration(SEASON_PLAY_MS))} of baking. Close the game whenever you want. The minutes add up on this iPad.</p>
+    <p class="fine">Each Selling Season is ${esc(formatDuration(SEASON_PLAY_MS))} of baking. Close the game whenever you want. The minutes add up on this device.</p>
     <div class="btn-row">
       ${textBtn("shop", "Shop")}
       ${textBtn("recipes", "Recipes")}
@@ -1993,7 +1993,7 @@ function renderPlay() {
       <button type="button" class="icon-btn" data-act="pause" aria-label="Pause">II</button>
       <div class="hud-stat" data-hint="coins">${money(state.coins, 16)}</div>
       <div class="hud-stat" aria-label="Level ${state.level}">Lv ${state.level}</div>
-      <div class="hud-stat">${money(season.earned, 16)}</div>
+      <div class="hud-stat season-earned" title="Earned this season">${money(season.earned, 16)}</div>
       <button type="button" class="icon-btn" data-act="music" aria-label="Music">♪</button>
     </header>
     ${seasonMeter()}
@@ -2011,7 +2011,7 @@ function renderPlay() {
               ${order.drink ? drinkSvg(order.drink, 88, order.float) : ""}
             </div>
             <div>
-              <p>${esc(line)}</p>
+              <p class="${line.length > 70 ? "longer" : line.length > 44 ? "long" : ""}">${esc(line)}</p>
               <small>${esc(customer.name)}</small>
               <span class="tags">${qty}${special}${vip}</span>
             </div>
