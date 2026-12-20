@@ -43,8 +43,10 @@ const MODEL_FILES = {
   grave: "props/tombstone-cross.glb", grave2: "props/tombstone-rounded.glb", grave3: "props/tombstone-broken.glb", grave4: "props/tombstone-obelisk.glb",
   building: "props/crypt.glb", deadtree: "props/dead-tree.glb", fence: "props/fence-section.glb", fencePost: "props/fence-corner-post.glb",
   gate: "props/cemetery-gate.glb", lantern: "props/lantern.glb",
-  bones: "props/bone-pile.glb", openGrave: "props/open-grave.glb", crow: "props/crow.glb",
+  bones: "props/bone-pile.glb", openGrave: "props/open-grave.glb", crow: "props/crow.glb", dirtPath: "props/dirt-path.glb",
 };
+// Every map uses the graveyard set: other maps' scenery kinds map onto graveyard pieces.
+const GRAVEYARD = { crate: "grave", hay: "grave", barrel: "bones", tent: "openGrave", car: "building", pump: "building", silo: "building", tree: "deadtree" };
 
 const hash = (n) => {
   let t = Math.imul(n | 0, 2246822507);
@@ -603,34 +605,78 @@ class Acre3D {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ map: gTex, roughness: 1, color: 0xe0ecd8 }));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; this.world.add(ground);
 
-    // Path tiles with curbs on the outer edges.
-    const pTex = noiseTexture(th.path || "#6a5438", [[th.pathInner || "#8a7050", 180, 2, 10, 0.45], [th.pathEdge || "#2a2118", 160, 1, 6, 0.4], ["#000000", 40, 8, 24, 0.12]], 256, 1, 3);
-    const pathMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.95, color: asphalt ? 0x6a6660 : 0xffffff });
-    const curbMat = mat("curb" + (asphalt ? "A" : "D"), { color: asphalt ? 0x3e403e : 0x4a3424 });
+    // Road: the dirt-path model on straight stretches (it runs along Z with stone edges),
+    // flat dirt tiles with stone curbs on corners and joins. Instanced, so it's cheap.
+    const piece = this.models.dirtPath;
+    const pieceMats = {};
+    piece?.traverse((n) => { if (n.isMesh) pieceMats[n.material.name] = n.material; });
+    const hex = (m, d) => (m ? "#" + m.color.getHexString() : d);
+    const dirtC = piece ? hex(pieceMats.dirt_light, "#7a5e40") : th.path || "#6a5438";
+    const pTex = noiseTexture(dirtC, [[hex(pieceMats.dirt, th.pathInner || "#8a7050"), 220, 3, 14, 0.5], [hex(pieceMats.dirt_dark, th.pathEdge || "#2a2118"), 90, 1, 5, 0.35]], 256, 1, 3);
+    const pathMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.95, color: piece ? 0xffffff : asphalt ? 0x6a6660 : 0xffffff });
+    const curbMat = piece ? (pieceMats.stone_dark || mat("curbD", { color: 0x4a4a46 })) : mat("curb" + (asphalt ? "A" : "D"), { color: asphalt ? 0x3e403e : 0x4a3424 });
     const tileGeo = new THREE.BoxGeometry(CS, 0.1, CS);
-    const cells = [...map.pathCells];
-    const tiles = new THREE.InstancedMesh(tileGeo, pathMat, cells.length);
-    tiles.receiveShadow = true;
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1);
-    const curbs = [];
-    cells.forEach((key, i) => {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+    // Where each route leaves the board, the road carries on outward.
+    const exits = new Map();
+    for (const route of map.routes) for (const [a, b] of [[route.cells[0], route.cells[1]], [route.cells[route.cells.length - 1], route.cells[route.cells.length - 2]]]) if (a && b) exits.set(`${a.c},${a.r}`, [a.c - b.c, a.r - b.r]);
+    const isPath = (c, r, fc, fr) => map.pathCells.has(`${c},${r}`) || (exits.get(`${fc},${fr}`)?.join() === `${c - fc},${r - fr}`);
+    const straights = [], flats = [], curbs = [];
+    for (const key of map.pathCells) {
       const [c, r] = key.split(",").map(Number);
       const x = (c + 0.5) * CS - W / 2, z = (r + 0.5) * CS - H / 2;
-      m4.compose(new THREE.Vector3(x, 0.0, z), q, sc); tiles.setMatrixAt(i, m4);
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nc = c + dc, nr = r + dr;
-        if (map.pathCells.has(`${nc},${nr}`)) continue;
-        if (nc < 0 || nr < 0 || nc >= map.cols || nr >= map.rows) continue; // open at the board edge
-        curbs.push([x + dc * CS * 0.47, z + dr * CS * 0.47, dc !== 0]);
+      const L = isPath(c - 1, r, c, r), R = isPath(c + 1, r, c, r), U = isPath(c, r - 1, c, r), D = isPath(c, r + 1, c, r);
+      if (piece && U && D && !L && !R) straights.push([x, z, 0]);
+      else if (piece && L && R && !U && !D) straights.push([x, z, Math.PI / 2]);
+      else {
+        flats.push([x, z]);
+        for (const [dc, dr, ok] of [[1, 0, R], [-1, 0, L], [0, 1, D], [0, -1, U]]) if (!ok) curbs.push([x + dc * CS * 0.46, z + dr * CS * 0.46, dc !== 0]);
       }
-    });
-    tiles.instanceMatrix.needsUpdate = true;
-    this.world.add(tiles);
-    const curbGeo = new THREE.BoxGeometry(0.18, 0.22, CS * 1.02);
-    const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, Math.max(1, curbs.length));
-    curbs.forEach(([x, z, vert], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), vert ? 0 : Math.PI / 2); m4.compose(new THREE.Vector3(x, 0.1, z), q, sc); curbMesh.setMatrixAt(i, m4); });
-    curbMesh.castShadow = true; curbMesh.receiveShadow = true;
-    this.world.add(curbMesh);
+    }
+    for (const [key, [dc, dr]] of exits) {
+      const [c, r] = key.split(",").map(Number);
+      for (let k = 1; k <= 6; k++) {
+        const x = (c + dc * k + 0.5) * CS - W / 2, z = (r + dr * k + 0.5) * CS - H / 2;
+        if (piece) straights.push([x, z, dc ? Math.PI / 2 : 0]); else flats.push([x, z]);
+      }
+    }
+    if (flats.length) {
+      const tiles = new THREE.InstancedMesh(tileGeo, pathMat, flats.length);
+      flats.forEach(([x, z], i) => { m4.compose(new THREE.Vector3(x, 0, z), q.identity(), sc.set(1, 1, 1)); tiles.setMatrixAt(i, m4); });
+      tiles.receiveShadow = true; this.world.add(tiles);
+    }
+    if (piece && straights.length) {
+      piece.updateMatrixWorld(true);
+      piece.traverse((n) => {
+        if (!n.isMesh || n.name === "dark_patches") return; // the big dark blobs read as spots when tiled
+        const inst = new THREE.InstancedMesh(n.geometry, n.material, straights.length);
+        straights.forEach(([x, z, rot], i) => {
+          // 1.6 m wide piece stretched to the 2 m cell, slightly overlapping end to end
+          m4.compose(new THREE.Vector3(x, 0.0, z), q.setFromAxisAngle(Y, rot + (hash(i * 17 + x) > 0.5 ? Math.PI : 0)), sc.set(CS / 1.6, 1, CS / 1.96)).multiply(n.matrixWorld);
+          inst.setMatrixAt(i, m4);
+        });
+        inst.receiveShadow = true; inst.castShadow = /edge_stones|pebbles/.test(n.name);
+        this.world.add(inst);
+      });
+    }
+    if (curbs.length && piece) {
+      // Corner edges: a row of small stones like the path model's own edging.
+      const stoneMat = pieceMats.stone || pieceMats.stone_dark || curbMat, per = 7;
+      const stones = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.11, 0), stoneMat, curbs.length * per);
+      let k = 0;
+      for (const [x, z, vert] of curbs) for (let i = 0; i < per; i++) {
+        const o = (i / (per - 1) - 0.5) * CS * 0.92, h = hash(k * 13 + 5);
+        m4.compose(new THREE.Vector3(vert ? x : x + o, 0.06, vert ? z + o : z), q.setFromEuler(new THREE.Euler(h * 3, h * 7, 0)), sc.set(0.8 + h * 0.6, 0.6 + h * 0.3, 0.8 + h * 0.5));
+        stones.setMatrixAt(k++, m4);
+      }
+      stones.castShadow = true; stones.receiveShadow = true; this.world.add(stones);
+    } else if (curbs.length) {
+      const curbGeo = new THREE.BoxGeometry(0.2, piece ? 0.14 : 0.22, CS * 1.02);
+      const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbs.length);
+      curbs.forEach(([x, z, vert], i) => { q.setFromAxisAngle(Y, vert ? 0 : Math.PI / 2); m4.compose(new THREE.Vector3(x, 0.07, z), q, sc.set(1, 1, 1)); curbMesh.setMatrixAt(i, m4); });
+      curbMesh.castShadow = true; curbMesh.receiveShadow = true;
+      this.world.add(curbMesh);
+    }
 
     // Board props: one per scenery cell; cleared cells hide theirs.
     this.props = new Map();
@@ -666,21 +712,9 @@ class Acre3D {
     edge(-W / 2 - m, -H / 2 - m, -W / 2 - m, H / 2 + m, (i) => pc(0, i));
     edge(W / 2 + m, -H / 2 - m, W / 2 + m, H / 2 + m, (i) => pc(map.cols - 1, i));
 
-    // Path leading in and out of the board.
-    for (const route of map.routes) {
-      for (const [a, b] of [[route.cells[0], route.cells[1]], [route.cells[route.cells.length - 1], route.cells[route.cells.length - 2]]]) {
-        if (!a || !b) continue;
-        const dc = a.c - b.c, dr = a.r - b.r;
-        for (let k = 1; k <= 6; k++) {
-          const tile = new THREE.Mesh(tileGeo, pathMat);
-          tile.position.set((a.c + dc * k + 0.5) * CS - W / 2, 0, (a.r + dr * k + 0.5) * CS - H / 2); tile.receiveShadow = true; this.world.add(tile);
-        }
-      }
-    }
-
     // Land outside the fence: scattered props from this map's own set, fading into fog.
     const kinds = [...new Set(map.scenery.values())].filter((k) => k !== "building");
-    if (map.def.id === "cemetery" && this.models.bones) kinds.push("bones", "openGrave", "grave");
+    if (this.models.bones) kinds.push("bones", "openGrave", "grave", "grave");
     const outside = new THREE.Group(); this.world.add(outside);
     for (let i = 0; i < 70; i++) {
       const a = hash(i * 7 + 1) * Math.PI * 2, rad = 2 + hash(i * 7 + 2) * 18;
@@ -695,7 +729,7 @@ class Acre3D {
         if (Math.abs(z - rz) < 2.2 && Math.abs(x - rx) < 14 && (cell.c === 0 || cell.c === map.cols - 1)) onRoad = true;
       }
       if (onRoad) continue;
-      const kind = i % 4 === 0 ? (map.def.id === "cemetery" ? "deadtree" : "tree") : kinds[i % kinds.length] || "rock";
+      const kind = i % 4 === 0 ? (this.models.deadtree ? "deadtree" : "tree") : kinds[i % kinds.length] || "rock";
       const p = this.propFor(kind, 900 + i); p.position.set(x, 0, z); p.rotation.y = hash(i) * 6; outside.add(p);
     }
 
@@ -745,6 +779,7 @@ class Acre3D {
 
   propFor(kind, seed) {
     const M2 = this.models, r = (k) => hash(seed * 7 + k);
+    if (M2.grave && GRAVEYARD[kind]) kind = GRAVEYARD[kind];
     if (kind === "grave" && M2.grave) {
       // One to three stones per plot, sometimes an open grave, now and then a crow on top.
       const g = new THREE.Group(), stones = ["grave", "grave2", "grave3", "grave4"].filter((k) => M2[k]);
@@ -759,7 +794,6 @@ class Acre3D {
       if (r(20) < 0.15 && M2.crow) { const c = this.nativeModel(M2.crow, 0.6, 1.3); c.position.set(g.children[0].position.x, 1.35, g.children[0].position.z); c.rotation.y = r(21) * 6; g.add(c); }
       return g;
     }
-    if (kind === "building" && this.mapId !== "cemetery") return standInProp("house", seed);
     const real = { building: M2.building, deadtree: M2.deadtree, fence: M2.fence, bones: M2.bones, openGrave: M2.openGrave }[kind];
     if (real) return kind === "building" ? this.nativeModel(real, 1.55, 0.72) : kind === "deadtree" ? this.nativeModel(real, 2.4, 0.72) : this.nativeModel(real, kind === "fence" ? 2.0 : 1.9, 1.2);
     return standInProp(kind, seed);
