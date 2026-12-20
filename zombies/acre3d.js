@@ -12,24 +12,13 @@ const FOV = 32;
 const ZH = 2.0; // zombie height in metres (a cell is 2 m), big enough to read on a phone
 const DEG = Math.PI / 180;
 
-// Enemy type -> look. model: a/b/c zombie kit, s: size, w: extra width, run: use run cycle.
+// Five animated rigid meshes per character. Height is normalized on load.
 const ZLOOK = {
-  bonehead: { m: "a", s: 1.0 },
-  cracked: { m: "a", s: 1.02, tint: 0x9a8a66 },
-  helmet: { m: "a", s: 1.04, gear: ["Knight_Helmet"] },
-  armored: { m: "a", s: 1.08, gear: ["Knight_Helmet", "Rectangle_Shield"], tint: 0x8a96a6 },
-  spiked: { m: "a", s: 1.06, gear: ["Spike_Shield"], run: true },
-  shielded: { m: "a", s: 1.08, gear: ["Round_Shield", "Knight_Helmet"] },
-  warrior: { m: "a", s: 1.12, gear: ["1H_Sword", "Badge_Shield", "Knight_Helmet"], tint: 0xc4503a, run: true },
-  king: { m: "a", s: 1.35, gear: ["Knight_Helmet", "Knight_Cape", "2H_Sword"], tint: 0xe0b15a, run: true, boss: true },
-  gunner: { m: "a", s: 1.05, gear: ["1H_Sword"] },
-  crawler: { m: "c", s: 0.78 },
-  leaper: { m: "c", s: 0.95, run: true },
-  spitter: { m: "b", s: 1.0, tint: 0xb6d36a },
-  bloater: { m: "b", s: 1.2, w: 1.35, tint: 0x8aa850 },
-  butcher: { m: "b", s: 1.6, w: 1.2, tint: 0xa05a44, gear: ["2H_Sword"], boss: true },
-  belcher: { m: "b", s: 1.5, w: 1.35, tint: 0x9ab04a, boss: true },
-  abomination: { m: "b", s: 1.8, w: 1.3, tint: 0x6a7a5a, gear: ["Spike_Shield"], boss: true },
+  bonehead:{s:1}, cracked:{s:1.02}, helmet:{s:1.04}, armored:{s:1.08},
+  spiked:{s:1.06,run:true}, shielded:{s:1.08}, warrior:{s:1.12,run:true},
+  king:{s:1.35,run:true,boss:true}, gunner:{s:1.05,m:"helmet"},
+  crawler:{s:.72}, leaper:{s:.95,run:true}, spitter:{s:1}, bloater:{s:1.18},
+  butcher:{s:1.55,boss:true}, belcher:{s:1.55,boss:true}, abomination:{s:1.8,boss:true}
 };
 const ALL_GEAR = ["HardHat", "Knight_Helmet", "Knight_Cape", "1H_Sword", "1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Rectangle_Shield", "Round_Shield", "Spike_Shield"];
 
@@ -473,7 +462,7 @@ class Acre3D {
     this.models = {};
     this.zModels = {};
     this.figs = new Map();
-    this.zFree = { a: [], b: [], c: [] };
+    this.zFree = {};
     this.towerObjs = new Map();
     this.colorCache = new Map();
     this.fit = null;
@@ -570,11 +559,18 @@ class Acre3D {
   async loadModels() {
     const loader = new GLTFLoader();
     const load = (url) => new Promise((res) => loader.load(url, res, undefined, () => res(null)));
-    const zn = { a: "zombie-a", b: "zombie-b", c: "zombie-c" };
-    const zs = await Promise.all(Object.values(zn).map((n) => load(`./models/${n}.glb`)));
-    Object.keys(zn).forEach((k, i) => { if (zs[i]) this.zModels[k] = zs[i]; });
-    const ref = zs.find(Boolean);
-    if (ref) { const box = new THREE.Box3().setFromObject(ref.scene); this.charScale = ZH / Math.max(0.01, box.max.y - box.min.y); }
+    const kinds = Object.keys(ZLOOK).filter(k => !ZLOOK[k].m);
+    const roster = await Promise.all(kinds.map(k => load(`./models/horde/${k}.glb`)));
+    for (const [i, model] of roster.entries()) {
+      if (!model) { console.warn("Missing character", kinds[i]); continue; }
+      const key = kinds[i];
+      this.zFree[key] = [];
+      this.zModels[key] = model;
+    }
+    if (!Object.keys(this.zModels).length) {
+      const spare = await load("./models/zombie-a.glb");
+      if (spare) { this.zModels.bonehead = spare; this.zFree.bonehead = []; }
+    }
     // Real tower and prop models, when present, replace the stand-ins.
     let listed = [];
     try { listed = await (await fetch("./models/available.json", { cache: "no-store" })).json(); } catch {}
@@ -685,7 +681,8 @@ class Acre3D {
       const seed = c * 131 + r * 17 + 5;
       const obj = this.propFor(kind, seed);
       obj.position.set((c + 0.5) * CS - W / 2, 0, (r + 0.5) * CS - H / 2);
-      obj.rotation.y += (hash(seed) - 0.5) * 0.6;
+      obj.rotation.y += (hash(seed) - 0.5) * 0.08;
+      obj.scale.multiplyScalar(kind === "building" ? .68 : .79);
       this.world.add(obj); this.props.set(key, obj);
     }
     this.clearedSize = -1;
@@ -735,7 +732,7 @@ class Acre3D {
 
     // Lanterns.
     this.lights = [];
-    const lampSpots = [[1, 0], [map.cols - 2, 2], [3, map.rows - 2]].filter(([c, r]) => !map.pathCells.has(`${c},${r}`));
+    const lampSpots = [[1, 0], [map.cols - 2, 2], [3, map.rows - 2]].filter(([c, r]) => map.scenery.has(`${c},${r}`));
     for (const [c, r] of lampSpots) {
       const lamp = this.models.lantern ? this.nativeModel(this.models.lantern, 1.2) : standInLantern();
       const x = (c + 0.78) * CS - W / 2, z = (r + 0.2) * CS - H / 2;
@@ -759,7 +756,7 @@ class Acre3D {
         glow.scale.set(4, 3, 1); glow.position.set(p.x, 1.2, p.z); this.world.add(glow);
         this.spawnGlows.push({ light, glow });
       }
-      if (sN) {
+      if (sN && route === map.routes[0]) {
         const p = this.toWorld(sN.x1 + Math.cos(sN.angle) * map.cell * 0.45, sN.y1 + Math.sin(sN.angle) * map.cell * 0.45, new THREE.Vector3());
         const bar = standInBarricade(); bar.position.copy(p); bar.rotation.y = -sN.angle + Math.PI / 2; this.world.add(bar);
       }
@@ -879,7 +876,7 @@ class Acre3D {
     let f = this.figs.get(z);
     if (f) return f;
     const look = ZLOOK[z.type] || ZLOOK.bonehead;
-    const key = this.zModels[look.m] ? look.m : Object.keys(this.zModels)[0];
+    const key = this.zModels[look.m || z.type] ? (look.m || z.type) : Object.keys(this.zModels)[0];
     const gl = this.zModels[key];
     if (!gl) return null;
     f = this.zFree[key].pop() || this.makeFig(gl, key);
@@ -897,7 +894,7 @@ class Acre3D {
       if (!n.isMesh) return;
       n.castShadow = false; n.frustumCulled = false; // zombies use the blob shadow under their feet
       const src = Array.isArray(n.material) ? n.material : [n.material];
-      const next = src.map((m) => { const mm = new THREE.MeshStandardMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null, roughness: 0.85 }); mm.userData.base = mm.color.clone(); mats.push(mm); return mm; });
+      const next = src.map((m) => { const mm = new THREE.MeshStandardMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null, vertexColors: !!n.geometry.attributes.color, roughness: 0.84 }); mm.userData.base = mm.color.clone(); mats.push(mm); return mm; });
       n.material = Array.isArray(n.material) ? next : next[0];
     });
     const box = new THREE.Box3().setFromObject(root);
@@ -909,13 +906,13 @@ class Acre3D {
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.45, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
     shadow.position.y = 0.06; shadow.renderOrder = 1; group.add(shadow);
     this.dyn.add(group);
-    return { group, inner, root, mixer, clips, mats, gear, cur: null };
+    return { group, inner, root, mixer, clips, mats, gear, cur: null, height: Math.max(0.01,box.max.y-box.min.y) };
   }
   dressFig(f, type, look) {
     for (const [name, node] of Object.entries(f.gear)) node.visible = !!look.gear?.includes(name);
     const tint = look.tint != null ? col(look.tint) : null;
     for (const m of f.mats) { m.color.copy(m.userData.base); if (tint) m.color.lerp(tint, type === "king" ? 0.45 : 0.3); m.emissive.set(0); m.transparent = false; m.opacity = 1; }
-    const s = (this.charScale || 1) * look.s;
+    const s = ZH * look.s / f.height;
     f.inner.scale.set(s * (look.w || 1), s, s * (look.w || 1));
     f.inner.rotation.set(0, 0, 0); f.inner.position.set(0, 0, 0);
     f.group.children[1].scale.setScalar(look.s * (look.w || 1));
@@ -1034,10 +1031,10 @@ class Acre3D {
     this.pads.begin(); this.dashes.begin();
     const map = t.map, W2 = this.boardW / 2, H2 = this.boardH / 2;
     const cellPos = (c, r2, y = 0.08) => this.v.set((c + 0.5) * CS - W2, y, (r2 + 0.5) * CS - H2);
-    if (t.placement && t.phase === "live") {
+    if ((t.placement || t.breakTime) && t.phase === "live") {
       for (let r2 = 0; r2 < map.rows; r2++) for (let c = 0; c < map.cols; c++) {
         if (t.towerAt(c, r2)) continue;
-        const st = t.placeStatus(c, r2), pend = t.pending?.c === c && t.pending?.r === r2, hov = t.hover?.c === c && t.hover?.r === r2;
+        const st = t.placement ? t.placeStatus(c, r2) : (t.tileOpen(c, r2) ? "free" : "off"), pend = t.pending?.c === c && t.pending?.r === r2, hov = t.hover?.c === c && t.hover?.r === r2;
         if (st === "blocked") {
           if (!t.obstacleAt(c, r2)) continue;
           const m = this.dashes.next(); m.position.copy(cellPos(c, r2, 0.1));
@@ -1048,7 +1045,7 @@ class Acre3D {
         const m = this.pads.next(); m.position.copy(cellPos(c, r2));
         const pulse = 0.75 + Math.sin(now * 3 + c + r2) * 0.25;
         m.material.color.set(st === "broke" ? 0xff5d4a : pend || hov ? 0x9be37a : 0xf0b429);
-        m.material.opacity = (pend || hov ? 1 : 0.75) * pulse;
+        m.material.opacity = t.placement ? (pend || hov ? 1 : 0.75) * pulse : .42;
       }
     }
     if (t.selectedClear) { const m = this.dashes.next(); m.position.copy(cellPos(t.selectedClear.c, t.selectedClear.r, 0.1)); m.material.color.set(0xffe08a); m.material.opacity = 1; }
