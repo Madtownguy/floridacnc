@@ -5997,13 +5997,20 @@ function Yt(e) {
   return he(Q.map, n.x, n.y);
 }
 window.__acreConfig = e;
+// A 3D error must never stop the game loop: log it once and fall back to the 2D board.
+function acre3dFrame(w, h) {
+  let A = window.Acre3D;
+  if (!A || A.failed) return !1;
+  try { return A.frame(Q, Ut, w, h); }
+  catch (err) { console.error(`Dead Acre 3D stopped:`, err); A.failed = !0; if (A.canvas) A.canvas.style.display = `none`; if (A.ui) A.ui.style.display = `none`; if (A.view2d) A.view2d.style.opacity = ``; return !1; }
+}
 function Xt(e) {
   let t = Math.min(0.05, (e - Kt) / 1e3);
   ((Kt = e), Q.update(t), Wt.sync());
   let { w: n, h: r } = qt();
   (Ut.resize(n, r),
     (Gt = Nt(n, r, Q.map.width, Q.map.height, Jt(n, r))),
-    (window.Acre3D?.frame(Q, Ut, n, r) || Ut.draw(Q, Gt)),
+    (acre3dFrame(n, r) || Ut.draw(Q, Gt)),
     requestAnimationFrame(Xt));
 }
 (Z.addEventListener(`pointerdown`, (e) => {
@@ -6150,7 +6157,7 @@ html,body{top:0;right:0;bottom:auto;left:0;width:100%;height:100dvh;max-height:1
 <style id="acre3d-layout">
 /* 3D board: the scene fills the screen behind the bars; the tip floats over the board. */
 #dock{position:relative}
-#dock #hint{position:fixed!important;left:12px!important;right:12px!important;width:auto!important;max-width:none!important;top:calc(env(safe-area-inset-top) + 72px)!important;bottom:auto!important;z-index:5;padding:6px 6px 6px 12px!important;border-radius:12px!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);background:#080c0ad0!important}
+#dock #hint{position:fixed!important;left:12px!important;right:12px!important;width:auto!important;max-width:none!important;top:calc(env(safe-area-inset-top) + 84px)!important;bottom:auto!important;z-index:5;padding:6px 6px 6px 12px!important;border-radius:12px!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);background:#080c0ad0!important}
 #dock #hint p{font-size:13px!important;line-height:1.25}
 #dock #hint #hint-ok{min-height:34px!important;padding:4px 12px!important;font-size:13px!important}
 /* While a build is being previewed, its panel takes the Send wave slot instead of pushing the board up. */
