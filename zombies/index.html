@@ -5495,6 +5495,7 @@ var Rt = {
               (a.scale(1 / 3, 1 / 3),
               Je(a, n),
               o.drawImage(r, 0, 0, e.width, e.height)),
+              (window.__acreThumbs || (window.__acreThumbs = [])).push([n, e]),
               i.append(e));
           } else {
             let e = document.createElement(`span`);
@@ -6000,6 +6001,7 @@ window.__acreConfig = e;
 // A 3D error must never stop the game loop: log it once and fall back to the 2D board.
 function acre3dFrame(w, h) {
   let A = window.Acre3D;
+  window.__acreAudio || (window.__acreAudio = Ht);
   if (!A || A.failed) return !1;
   try { return A.frame(Q, Ut, w, h); }
   catch (err) { console.error(`Dead Acre 3D stopped:`, err); A.failed = !0; if (A.canvas) A.canvas.style.display = `none`; if (A.ui) A.ui.style.display = `none`; if (A.view2d) A.view2d.style.opacity = ``; return !1; }
@@ -6124,7 +6126,7 @@ button.gold:disabled{opacity:.55;box-shadow:none}
 #dock{overflow:visible}
 .map-card{height:auto;min-height:132px;overflow:hidden;align-items:flex-start}
 .map-card.is-locked{min-height:96px}
-.map-card canvas.thumb{height:56px}
+.map-card canvas.thumb{height:72px;width:100%;object-fit:cover;border-radius:8px}
 .map-card span{display:block;font-size:12px;line-height:1.3}
 #menu-reset,#pause-reset{width:100%}
 html,body{top:0;right:0;bottom:auto;left:0;width:100%;height:100dvh;max-height:100dvh;min-height:0}
